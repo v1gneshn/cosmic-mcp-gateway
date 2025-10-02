@@ -1,10 +1,23 @@
 # Variables
 BINARY_NAME=mcp-gateway
-MODULE_NAME=github.com/okulis-ai/cosmic-mcp-gateway
-VERSION?=0.1.0
-COMMIT=$(shell git rev-parse --short HEAD 2>/dev/null || echo "none")
+MODULE_NAME=github.com/okulis/cosmic-mcp-gateway
+
+# Version variables (semver format)
+MAJOR_VERSION=1
+MINOR_VERSION=0
+PATCH_VERSION=12
+BUILD_ENV?=dev
+BUILD_NUMBER?=02
+COMMIT=$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+VERSION=$(MAJOR_VERSION).$(MINOR_VERSION).$(PATCH_VERSION)-$(BUILD_ENV)-$(BUILD_NUMBER)-$(COMMIT)
 DATE=$(shell date -u '+%Y-%m-%d %H:%M:%S')
-LDFLAGS=-ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X 'main.date=${DATE}'"
+
+# Build flags
+LDFLAGS=-ldflags "-s -w \
+	-X 'main.Version=${VERSION}' \
+	-X 'main.Commit=${COMMIT}' \
+	-X 'main.BuildDate=${DATE}' \
+	-X 'main.BuildEnv=${BUILD_ENV}'"
 BUILD_DIR=build
 CMD_DIR=cmd/mcp-gateway
 
@@ -106,6 +119,12 @@ build-windows-amd64: check-mod
 .PHONY: run
 run: check-mod
 	@$(GOCMD) run ./${CMD_DIR}
+
+.PHONY: version
+version:
+	@echo "Version: ${VERSION}"
+	@echo "Commit: ${COMMIT}"
+	@echo "Date: ${DATE}"
 
 .PHONY: test
 test:

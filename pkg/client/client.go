@@ -3,18 +3,19 @@ package client
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/okulis-ai/cosmic-mcp-gateway/pkg/config"
-	"github.com/okulis-ai/cosmic-mcp-gateway/pkg/types"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
 )
 
 type MCPClient struct {
@@ -28,7 +29,7 @@ type MCPClient struct {
 	idCounter int64
 }
 
-func New(name string, cfg config.ServerConfig) (*MCPClient, error) {
+func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient, error) {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 
 	for key, value := range cfg.Env {
@@ -63,7 +64,7 @@ func New(name string, cfg config.ServerConfig) (*MCPClient, error) {
 		scanner: bufio.NewScanner(stdout),
 	}
 
-	go client.logStderr()
+	go client.logStderr(ctx)
 
 	return client, nil
 }
@@ -72,10 +73,10 @@ func (c *MCPClient) Name() string {
 	return c.name
 }
 
-func (c *MCPClient) logStderr() {
+func (c *MCPClient) logStderr(ctx context.Context) {
 	scanner := bufio.NewScanner(c.stderr)
 	for scanner.Scan() {
-		log.Printf("[%s stderr] %s", c.name, scanner.Text())
+		logger.Debug(ctx, "Server %s stderr: %s", c.name, scanner.Text())
 	}
 }
 
@@ -83,7 +84,7 @@ func (c *MCPClient) nextID() int64 {
 	return atomic.AddInt64(&c.idCounter, 1)
 }
 
-func (c *MCPClient) SendRequest(method string, params interface{}) (*types.JSONRPCResponse, error) {
+func (c *MCPClient) SendRequest(ctx context.Context, method string, params interface{}) (*types.JSONRPCResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -93,6 +94,8 @@ func (c *MCPClient) SendRequest(method string, params interface{}) (*types.JSONR
 		Params:  params,
 		ID:      c.nextID(),
 	}
+
+	logger.Debug(ctx, "Sending request to %s - Method: %s, ID: %d", c.name, method, request.ID)
 
 	data, err := json.Marshal(request)
 	if err != nil {
@@ -112,11 +115,15 @@ func (c *MCPClient) SendRequest(method string, params interface{}) (*types.JSONR
 
 		var response types.JSONRPCResponse
 		if err := json.Unmarshal(line, &response); err != nil {
-			log.Printf("[%s] Failed to parse response: %s", c.name, line)
+			logger.Warn(ctx, "Failed to parse response from %s: %v - Response: %s", 
+				c.name, err, string(line))
 			continue
 		}
 
 		if response.ID == request.ID {
+			hasError := response.Error != nil
+			logger.Debug(ctx, "Received response for %s - Method: %s, ID: %d, HasError: %t", 
+				c.name, method, response.ID, hasError)
 			return &response, nil
 		}
 	}
@@ -128,7 +135,7 @@ func (c *MCPClient) SendRequest(method string, params interface{}) (*types.JSONR
 	return nil, fmt.Errorf("no response received")
 }
 
-func (c *MCPClient) Initialize() error {
+func (c *MCPClient) Initialize(ctx context.Context) error {
 	params := map[string]interface{}{
 		"protocolVersion": "2024-11-05",
 		"clientInfo": map[string]string{
@@ -138,7 +145,7 @@ func (c *MCPClient) Initialize() error {
 		"capabilities": map[string]interface{}{},
 	}
 
-	response, err := c.SendRequest("initialize", params)
+	response, err := c.SendRequest(ctx, "initialize", params)
 	if err != nil {
 		return fmt.Errorf("initialize request failed: %w", err)
 	}
@@ -147,16 +154,16 @@ func (c *MCPClient) Initialize() error {
 		return fmt.Errorf("initialize error: %s", response.Error.Message)
 	}
 
-	response, err = c.SendRequest("notifications/initialized", nil)
+	response, err = c.SendRequest(ctx, "notifications/initialized", nil)
 	if err != nil {
-		log.Printf("[%s] Warning: initialized notification failed: %v", c.name, err)
+		logger.Warn(ctx, "Initialized notification failed for %s: %v", c.name, err)
 	}
 
 	return nil
 }
 
-func (c *MCPClient) ListTools() ([]types.Tool, error) {
-	response, err := c.SendRequest("tools/list", nil)
+func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
+	response, err := c.SendRequest(ctx, "tools/list", nil)
 	if err != nil {
 		return nil, fmt.Errorf("list tools request failed: %w", err)
 	}
