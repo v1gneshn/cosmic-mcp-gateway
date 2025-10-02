@@ -197,19 +197,25 @@ func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
 	return tools, nil
 }
 
-func (c *MCPClient) CallTool(ctx context.Context, name string, arguments map[string]interface{}) (*mcp.CallToolResult, error) {
-	logger.Debug(ctx, "Calling tool %s on server %s", name, c.name)
+func (c *MCPClient) CallTool(ctx context.Context, request types.CallToolRequest) (*types.CallToolResult, error) {
+	logger.Debug(ctx, "Calling tool %s on server %s", request.Name, c.name)
 
 	response, err := c.session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      name,
-		Arguments: arguments,
+		Name:      request.Name,
+		Arguments: request.Arguments,
 	})
 
 	if err != nil {
-		return nil, fmt.Errorf("failed to call tool %s: %w", name, err)
+		return nil, fmt.Errorf("failed to call tool %s: %w", request.Name, err)
 	}
 
-	return response, nil
+	// Convert mcp.CallToolResult to types.CallToolResult
+	result := &types.CallToolResult{
+		Content: response.Content,
+		IsError: response.IsError,
+	}
+
+	return result, nil
 }
 
 func (c *MCPClient) Close() error {

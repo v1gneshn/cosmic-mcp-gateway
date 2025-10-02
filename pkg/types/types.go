@@ -2,6 +2,8 @@ package types
 
 import (
 	"encoding/json"
+	
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type JSONRPCRequest struct {
@@ -38,4 +40,14 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+}
+
+type CallToolRequest struct {
+	Name      string                 `json:"name"`
+	Arguments map[string]interface{} `json:"arguments,omitempty"`
+}
+
+type CallToolResult struct {
+	Content []mcp.Content `json:"content"`
+	IsError bool          `json:"isError,omitempty"`
 }
