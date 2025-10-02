@@ -49,26 +49,21 @@ endif
 # Default target
 .DEFAULT_GOAL := build
 
-# Initialization targets
-.PHONY: init
-init:
+# Module management
+.PHONY: check-mod
+check-mod:
 	@if [ ! -f go.mod ]; then \
 		echo "Initializing Go module..."; \
 		$(GOCMD) mod init ${MODULE_NAME}; \
 	fi
 	@echo "Tidying dependencies..."
 	@$(GOMOD) tidy
-
-.PHONY: check-mod
-check-mod:
-	@if [ ! -f go.mod ]; then \
-		echo "go.mod not found. Running init..."; \
-		$(MAKE) init; \
-	fi
+	@echo "Creating vendor directory..."
+	@$(GOMOD) vendor
 
 # Build targets
 .PHONY: all
-all: clean test build-all
+all: clean tests build-all
 
 .PHONY: build
 build: check-mod
@@ -126,17 +121,20 @@ version:
 	@echo "Commit: ${COMMIT}"
 	@echo "Date: ${DATE}"
 
-.PHONY: test
-test:
-	@echo "Running tests..."
+.PHONY: tests
+tests: check-mod
+	@echo "Running all tests..."
 	@$(GOTEST) -v ./...
-
-.PHONY: test-coverage
-test-coverage:
+	@echo "Running tests with race detection..."
+	@$(GOTEST) -v -race ./...
 	@echo "Running tests with coverage..."
 	@$(GOTEST) -v -coverprofile=coverage.out ./...
 	@$(GOCMD) tool cover -html=coverage.out -o coverage.html
-	@echo "Coverage report generated: coverage.html"
+	@$(GOCMD) tool cover -func=coverage.out
+	@echo "Running benchmarks..."
+	@$(GOTEST) -v -bench=. -benchmem ./...
+	@echo "✓ All tests completed"
+	@echo "✓ Coverage report generated: coverage.html"
 
 .PHONY: fmt
 fmt:
@@ -163,16 +161,6 @@ vet:
 deps:
 	@echo "Downloading dependencies..."
 	@$(GOMOD) download
-
-.PHONY: tidy
-tidy:
-	@echo "Tidying dependencies..."
-	@$(GOMOD) tidy
-
-.PHONY: vendor
-vendor:
-	@echo "Creating vendor directory..."
-	@$(GOMOD) vendor
 
 # Clean targets
 .PHONY: clean
@@ -224,9 +212,8 @@ help:
 	@echo "Usage:"
 	@echo "  make [target]"
 	@echo ""
-	@echo "Initialization targets:"
-	@echo "  init               Initialize Go module and tidy dependencies"
-	@echo "  check-mod          Check and initialize module if needed (auto-run)"
+	@echo "Module management:"
+	@echo "  check-mod          Initialize, tidy, and vendor Go modules (auto-run)"
 	@echo ""
 	@echo "Build targets:"
 	@echo "  build              Build for current OS/architecture"
@@ -239,16 +226,13 @@ help:
 	@echo ""
 	@echo "Development targets:"
 	@echo "  run                Run the application"
-	@echo "  test               Run tests"
-	@echo "  test-coverage      Run tests with coverage"
+	@echo "  tests              Run all tests (unit, race, coverage, benchmarks)"
 	@echo "  fmt                Format code"
 	@echo "  lint               Run linter"
 	@echo "  vet                Run go vet"
 	@echo ""
 	@echo "Dependency targets:"
 	@echo "  deps               Download dependencies"
-	@echo "  tidy               Tidy dependencies"
-	@echo "  vendor             Create vendor directory"
 	@echo ""
 	@echo "Other targets:"
 	@echo "  clean              Remove build artifacts"
