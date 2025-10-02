@@ -125,16 +125,28 @@ version:
 tests: check-mod
 	@echo "Running all tests..."
 	@$(GOTEST) -v ./...
+	@echo ""
 	@echo "Running tests with race detection..."
 	@$(GOTEST) -v -race ./...
+	@echo ""
 	@echo "Running tests with coverage..."
 	@$(GOTEST) -v -coverprofile=coverage.out ./...
+	@echo ""
+	@echo "Generating coverage reports..."
 	@$(GOCMD) tool cover -html=coverage.out -o coverage.html
+	@echo ""
+	@echo "=== COVERAGE REPORT ==="
 	@$(GOCMD) tool cover -func=coverage.out
+	@echo ""
+	@echo "=== COVERAGE SUMMARY ==="
+	@$(GOCMD) tool cover -func=coverage.out | grep total | awk '{printf "Total Coverage: %s\n", $$3}'
+	@echo ""
 	@echo "Running benchmarks..."
 	@$(GOTEST) -v -bench=. -benchmem ./...
+	@echo ""
 	@echo "✓ All tests completed"
 	@echo "✓ Coverage report generated: coverage.html"
+	@echo "✓ Coverage summary displayed above"
 
 .PHONY: fmt
 fmt:
