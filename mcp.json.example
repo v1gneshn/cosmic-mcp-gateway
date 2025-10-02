@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "filesystem": {
+      "transport": "stdio",
       "command": "npx",
       "args": [
         "-y",
@@ -9,6 +10,7 @@
       ]
     },
     "github": {
+      "transport": "stdio",
       "command": "docker",
       "args": [
         "run",
@@ -23,6 +25,7 @@
       }
     },
     "sqlite": {
+      "transport": "stdio", 
       "command": "npx",
       "args": [
         "-y",
@@ -30,6 +33,28 @@
         "--db-path",
         "/tmp/test.db"
       ]
+    },
+    "sse-example": {
+      "transport": "sse",
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "auth": {
+        "type": "bearer",
+        "token": "your-api-token-here"
+      }
+    },
+    "http-example": {
+      "transport": "http",
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "auth": {
+        "type": "bearer", 
+        "token": "your-api-token-here"
+      }
     }
   }
 }

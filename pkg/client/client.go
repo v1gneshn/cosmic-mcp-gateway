@@ -1,17 +1,14 @@
 package client
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	"net/http"
 	"os"
 	"os/exec"
-	"sync"
-	"sync/atomic"
-	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
@@ -19,182 +16,212 @@ import (
 )
 
 type MCPClient struct {
-	name      string
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	stdout    io.ReadCloser
-	stderr    io.ReadCloser
-	scanner   *bufio.Scanner
-	mu        sync.Mutex
-	idCounter int64
+	name    string
+	config  config.ServerConfig
+	client  *mcp.Client
+	session *mcp.ClientSession
 }
 
 func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient, error) {
-	cmd := exec.Command(cfg.Command, cfg.Args...)
+	logger.Debug(ctx, "Creating MCP client for %s using %s transport", name, cfg.Transport)
 
-	for key, value := range cfg.Env {
-		cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%s", key, value))
+	mcpClient := &MCPClient{
+		name:   name,
+		config: cfg,
 	}
 
-	stdin, err := cmd.StdinPipe()
+	// Create MCP client
+	implementation := &mcp.Implementation{
+		Name:    "cosmic-mcp-gateway",
+		Version: "1.0.0",
+	}
+	mcpClient.client = mcp.NewClient(implementation, nil)
+
+	// Create appropriate transport and connect
+	var transport mcp.Transport
+	var err error
+
+	switch cfg.Transport {
+	case config.TransportStdio:
+		transport, err = mcpClient.createStdioTransport(ctx)
+	case config.TransportSSE:
+		transport, err = mcpClient.createSSETransport(ctx)
+	case config.TransportHTTP:
+		transport, err = mcpClient.createStreamableHTTPTransport(ctx)
+	default:
+		return nil, fmt.Errorf("unsupported transport type: %s", cfg.Transport)
+	}
+
 	if err != nil {
-		return nil, fmt.Errorf("failed to create stdin pipe: %w", err)
+		return nil, fmt.Errorf("failed to create %s transport: %w", cfg.Transport, err)
 	}
 
-	stdout, err := cmd.StdoutPipe()
+	// Connect to the server
+	session, err := mcpClient.client.Connect(ctx, transport, &mcp.ClientSessionOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
+		return nil, fmt.Errorf("failed to connect to server: %w", err)
 	}
 
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
+	mcpClient.session = session
+	logger.Debug(ctx, "Successfully connected to MCP server %s", name)
+
+	return mcpClient, nil
+}
+
+func (c *MCPClient) createStdioTransport(ctx context.Context) (mcp.Transport, error) {
+	// Create command
+	cmd := exec.CommandContext(ctx, c.config.Command, c.config.Args...)
+	
+	// Set environment variables
+	cmd.Env = os.Environ()
+	for key, value := range c.config.Env {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
 	}
-
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("failed to start command: %w", err)
+	
+	// Use CommandTransport for stdio communication
+	transport := &mcp.CommandTransport{
+		Command: cmd,
 	}
+	
+	return transport, nil
+}
 
-	client := &MCPClient{
-		name:    name,
-		cmd:     cmd,
-		stdin:   stdin,
-		stdout:  stdout,
-		stderr:  stderr,
-		scanner: bufio.NewScanner(stdout),
+func (c *MCPClient) createSSETransport(ctx context.Context) (mcp.Transport, error) {
+	// Create SSE client transport
+	transport := &mcp.SSEClientTransport{
+		Endpoint:   c.config.URL,
+		HTTPClient: c.buildHTTPClient(),
 	}
+	
+	return transport, nil
+}
 
-	go client.logStderr(ctx)
+func (c *MCPClient) createStreamableHTTPTransport(ctx context.Context) (mcp.Transport, error) {
+	// Create streamable HTTP client transport
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:   c.config.URL,
+		HTTPClient: c.buildHTTPClient(),
+		MaxRetries: 5, // Default retry count
+	}
+	
+	return transport, nil
+}
 
-	return client, nil
+func (c *MCPClient) buildHTTPClient() *http.Client {
+	client := &http.Client{}
+	
+	// Create custom transport to add headers
+	transport := &http.Transport{}
+	
+	// Wrap transport to add authentication headers
+	client.Transport = &authTransport{
+		base:   transport,
+		config: c.config,
+	}
+	
+	return client
+}
+
+// authTransport wraps http.RoundTripper to add authentication headers
+type authTransport struct {
+	base   http.RoundTripper
+	config config.ServerConfig
+}
+
+func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Clone request to avoid modifying the original
+	reqCopy := req.Clone(req.Context())
+	
+	// Add configured headers
+	for k, v := range t.config.Headers {
+		reqCopy.Header.Set(k, v)
+	}
+	
+	// Add authentication headers
+	if t.config.Auth != nil {
+		switch t.config.Auth.Type {
+		case "bearer":
+			reqCopy.Header.Set("Authorization", "Bearer "+t.config.Auth.Token)
+		case "basic":
+			reqCopy.SetBasicAuth(t.config.Auth.User, t.config.Auth.Pass)
+		}
+	}
+	
+	return t.base.RoundTrip(reqCopy)
 }
 
 func (c *MCPClient) Name() string {
 	return c.name
 }
 
-func (c *MCPClient) logStderr(ctx context.Context) {
-	scanner := bufio.NewScanner(c.stderr)
-	for scanner.Scan() {
-		logger.Debug(ctx, "Server %s stderr: %s", c.name, scanner.Text())
-	}
-}
-
-func (c *MCPClient) nextID() int64 {
-	return atomic.AddInt64(&c.idCounter, 1)
-}
-
-func (c *MCPClient) SendRequest(ctx context.Context, method string, params interface{}) (*types.JSONRPCResponse, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	request := types.JSONRPCRequest{
-		JSONRPC: "2.0",
-		Method:  method,
-		Params:  params,
-		ID:      c.nextID(),
-	}
-
-	logger.Debug(ctx, "Sending request to %s - Method: %s, ID: %d", c.name, method, request.ID)
-
-	data, err := json.Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	if _, err := c.stdin.Write(append(data, '\n')); err != nil {
-		return nil, fmt.Errorf("failed to write request: %w", err)
-	}
-
-	for c.scanner.Scan() {
-		line := c.scanner.Bytes()
-
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
-		}
-
-		var response types.JSONRPCResponse
-		if err := json.Unmarshal(line, &response); err != nil {
-			logger.Warn(ctx, "Failed to parse response from %s: %v - Response: %s", 
-				c.name, err, string(line))
-			continue
-		}
-
-		if response.ID == request.ID {
-			hasError := response.Error != nil
-			logger.Debug(ctx, "Received response for %s - Method: %s, ID: %d, HasError: %t", 
-				c.name, method, response.ID, hasError)
-			return &response, nil
-		}
-	}
-
-	if err := c.scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scanner error: %w", err)
-	}
-
-	return nil, fmt.Errorf("no response received")
-}
-
 func (c *MCPClient) Initialize(ctx context.Context) error {
-	params := map[string]interface{}{
-		"protocolVersion": "2024-11-05",
-		"clientInfo": map[string]string{
-			"name":    "mcp-gateway",
-			"version": "0.1.0",
-		},
-		"capabilities": map[string]interface{}{},
-	}
-
-	response, err := c.SendRequest(ctx, "initialize", params)
-	if err != nil {
-		return fmt.Errorf("initialize request failed: %w", err)
-	}
-
-	if response.Error != nil {
-		return fmt.Errorf("initialize error: %s", response.Error.Message)
-	}
-
-	response, err = c.SendRequest(ctx, "notifications/initialized", nil)
-	if err != nil {
-		logger.Warn(ctx, "Initialized notification failed for %s: %v", c.name, err)
-	}
-
+	logger.Debug(ctx, "MCP client for %s already initialized during connection", c.name)
+	// The connection process already handles initialization
 	return nil
 }
 
 func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
-	response, err := c.SendRequest(ctx, "tools/list", nil)
+	logger.Debug(ctx, "Listing tools for %s", c.name)
+
+	// Call list tools using the session
+	response, err := c.session.ListTools(ctx, &mcp.ListToolsParams{})
 	if err != nil {
-		return nil, fmt.Errorf("list tools request failed: %w", err)
+		return nil, fmt.Errorf("failed to list tools: %w", err)
 	}
 
-	if response.Error != nil {
-		return nil, fmt.Errorf("list tools error: %s", response.Error.Message)
+	// Convert from SDK types to our types
+	var tools []types.Tool
+	for _, tool := range response.Tools {
+		convertedTool := types.Tool{
+			Name:        tool.Name,
+			Description: tool.Description,
+		}
+		
+		// Convert input schema if present
+		if tool.InputSchema != nil {
+			// Need to handle the input schema conversion properly
+			if schemaBytes, ok := tool.InputSchema.([]byte); ok {
+				convertedTool.InputSchema = schemaBytes
+			} else {
+				// If it's not []byte, marshal it to JSON
+				if schemaData, err := json.Marshal(tool.InputSchema); err == nil {
+					convertedTool.InputSchema = schemaData
+				}
+			}
+		}
+		
+		tools = append(tools, convertedTool)
 	}
 
-	var result types.ListToolsResult
-	if err := json.Unmarshal(response.Result, &result); err != nil {
-		return nil, fmt.Errorf("failed to parse tools result: %w", err)
+	logger.Debug(ctx, "Found %d tools for %s", len(tools), c.name)
+	return tools, nil
+}
+
+func (c *MCPClient) CallTool(ctx context.Context, name string, arguments map[string]interface{}) (*mcp.CallToolResult, error) {
+	logger.Debug(ctx, "Calling tool %s on server %s", name, c.name)
+
+	response, err := c.session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      name,
+		Arguments: arguments,
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to call tool %s: %w", name, err)
 	}
 
-	return result.Tools, nil
+	return response, nil
 }
 
 func (c *MCPClient) Close() error {
-	c.stdin.Close()
-	c.stdout.Close()
-	c.stderr.Close()
+	logger.Debug(context.Background(), "Closing MCP client for %s", c.name)
 
-	done := make(chan error, 1)
-	go func() {
-		done <- c.cmd.Wait()
-	}()
-
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(5 * time.Second):
-		c.cmd.Process.Kill()
-		return fmt.Errorf("timeout waiting for process to exit")
+	if c.session != nil {
+		if err := c.session.Close(); err != nil {
+			logger.Warn(context.Background(), "Error closing session for %s: %v", c.name, err)
+			return err
+		}
 	}
+
+	logger.Debug(context.Background(), "Successfully closed MCP client for %s", c.name)
+	return nil
 }
