@@ -36,3 +36,10 @@ mcp.json
 
 # Binary output
 mcp-gateway
+build/
+*.tar.gz
+*.zip
+
+# Coverage files
+coverage.out
+coverage.html
