@@ -98,6 +98,7 @@ func TestExtractServerFromToolName(t *testing.T) {
 		{"", "", "", true},
 		{"_tool", "", "tool", false},
 		{"server_", "server", "", false},
+		{"nounderscorehere", "", "", true},
 	}
 
 	for _, tt := range tests {
