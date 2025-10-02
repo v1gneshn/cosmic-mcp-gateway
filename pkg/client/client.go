@@ -23,6 +23,11 @@ type MCPClient struct {
 }
 
 func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient, error) {
+	// Validate and normalize the config (this sets defaults like stdio transport)
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid server config: %w", err)
+	}
+
 	logger.Debug(ctx, "Creating MCP client for %s using %s transport", name, cfg.Transport)
 
 	mcpClient := &MCPClient{
