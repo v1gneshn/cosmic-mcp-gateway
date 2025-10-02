@@ -56,11 +56,11 @@ func TestLoadValidConfig(t *testing.T) {
 	if len(config.Servers) != 3 {
 		t.Errorf("Expected 3 servers, got %d", len(config.Servers))
 	}
-	
+
 	// For the old format test, we expect GatewayConfig objects that don't have nested servers
 	// So we just verify the basic structure loaded correctly
 	for serverName, serverConfig := range config.Servers {
-		if serverConfig.Servers != nil && len(serverConfig.Servers) > 0 {
+		if len(serverConfig.Servers) > 0 {
 			t.Errorf("Server %s unexpectedly has nested servers", serverName)
 		}
 	}
