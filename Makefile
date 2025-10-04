@@ -28,6 +28,10 @@ GOCLEAN=$(GOCMD) clean
 GOTEST=$(GOCMD) test
 GOGET=$(GOCMD) get
 GOMOD=$(GOCMD) mod
+GOGENERATE=$(GOCMD) generate
+
+# Mockery tool
+MOCKERY=mockery
 
 # OS/Arch detection
 UNAME_S := $(shell uname -s)
@@ -56,58 +60,85 @@ check-mod:
 		echo "Initializing Go module..."; \
 		$(GOCMD) mod init ${MODULE_NAME}; \
 	fi
-	@echo "Tidying dependencies..."
+	@if [ -d pkg/mocks ]; then \
+		echo "Tidying dependencies..."; \
+		$(GOMOD) tidy; \
+	else \
+		echo "Skipping mod tidy (mocks not generated yet)..."; \
+	fi
+
+# Mock generation targets
+.PHONY: install-mockery
+install-mockery:
+	@echo "Installing mockery..."
+	@if ! command -v mockery > /dev/null; then \
+		$(GOGET) github.com/vektra/mockery/v2@latest; \
+		echo "✓ Mockery installed"; \
+	else \
+		echo "✓ Mockery already installed"; \
+	fi
+
+.PHONY: generate-mocks
+generate-mocks: install-mockery
+	@echo "Generating mocks..."
+	@PATH=$(PATH):$(shell go env GOPATH)/bin $(GOGENERATE) -mod=mod ./pkg/interfaces/...
+	@echo "Tidying dependencies after mock generation..."
 	@$(GOMOD) tidy
-	@echo "Creating vendor directory..."
-	@$(GOMOD) vendor
+	@echo "✓ Mocks generated in pkg/mocks/"
+
+.PHONY: clean-mocks
+clean-mocks:
+	@echo "Cleaning generated mocks..."
+	@rm -rf pkg/mocks
+	@echo "✓ Mocks cleaned"
 
 # Build targets
 .PHONY: all
-all: clean tests build-all
+all: clean generate-mocks tests build-all
 
 .PHONY: build
-build: check-mod
+build: check-mod generate-mocks
 	@echo "Building ${BINARY_NAME} for ${GOOS}/${GOARCH}..."
 	@mkdir -p ${BUILD_DIR}
-	@$(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/${BINARY_NAME} ./${CMD_DIR}
+	@$(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/${BINARY_NAME} ./${CMD_DIR}
 	@echo "Build complete: ${BUILD_DIR}/${BINARY_NAME}"
 
 .PHONY: build-all
-build-all: build-darwin-amd64 build-darwin-arm64 build-linux-amd64 build-linux-arm64 build-windows-amd64
+build-all: generate-mocks build-darwin-amd64 build-darwin-arm64 build-linux-amd64 build-linux-arm64 build-windows-amd64
 
 .PHONY: build-darwin-amd64
-build-darwin-amd64: check-mod
+build-darwin-amd64: check-mod generate-mocks
 	@echo "Building for Darwin/AMD64..."
 	@mkdir -p ${BUILD_DIR}/darwin-amd64
-	@GOOS=darwin GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/darwin-amd64/${BINARY_NAME} ./${CMD_DIR}
+	@GOOS=darwin GOARCH=amd64 $(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/darwin-amd64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Darwin/AMD64 build complete"
 
 .PHONY: build-darwin-arm64
-build-darwin-arm64: check-mod
+build-darwin-arm64: check-mod generate-mocks
 	@echo "Building for Darwin/ARM64 (Apple Silicon)..."
 	@mkdir -p ${BUILD_DIR}/darwin-arm64
-	@GOOS=darwin GOARCH=arm64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/darwin-arm64/${BINARY_NAME} ./${CMD_DIR}
+	@GOOS=darwin GOARCH=arm64 $(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/darwin-arm64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Darwin/ARM64 build complete"
 
 .PHONY: build-linux-amd64
-build-linux-amd64: check-mod
+build-linux-amd64: check-mod generate-mocks
 	@echo "Building for Linux/AMD64..."
 	@mkdir -p ${BUILD_DIR}/linux-amd64
-	@GOOS=linux GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/linux-amd64/${BINARY_NAME} ./${CMD_DIR}
+	@GOOS=linux GOARCH=amd64 $(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/linux-amd64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Linux/AMD64 build complete"
 
 .PHONY: build-linux-arm64
-build-linux-arm64: check-mod
+build-linux-arm64: check-mod generate-mocks
 	@echo "Building for Linux/ARM64..."
 	@mkdir -p ${BUILD_DIR}/linux-arm64
-	@GOOS=linux GOARCH=arm64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/linux-arm64/${BINARY_NAME} ./${CMD_DIR}
+	@GOOS=linux GOARCH=arm64 $(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/linux-arm64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Linux/ARM64 build complete"
 
 .PHONY: build-windows-amd64
-build-windows-amd64: check-mod
+build-windows-amd64: check-mod generate-mocks
 	@echo "Building for Windows/AMD64..."
 	@mkdir -p ${BUILD_DIR}/windows-amd64
-	@GOOS=windows GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/windows-amd64/${BINARY_NAME}.exe ./${CMD_DIR}
+	@GOOS=windows GOARCH=amd64 $(GOBUILD) -mod=mod ${LDFLAGS} -o ${BUILD_DIR}/windows-amd64/${BINARY_NAME}.exe ./${CMD_DIR}
 	@echo "✓ Windows/AMD64 build complete"
 
 # Development targets
@@ -122,15 +153,15 @@ version:
 	@echo "Date: ${DATE}"
 
 .PHONY: tests
-tests: check-mod
+tests: check-mod generate-mocks
 	@echo "Running all tests..."
-	@$(GOTEST) -v ./...
+	@$(GOTEST) -mod=mod -v ./...
 	@echo ""
 	@echo "Running tests with race detection..."
-	@$(GOTEST) -v -race ./...
+	@$(GOTEST) -mod=mod -v -race ./...
 	@echo ""
 	@echo "Running tests with coverage..."
-	@$(GOTEST) -v -coverprofile=coverage.out ./...
+	@$(GOTEST) -mod=mod -v -coverprofile=coverage.out ./...
 	@echo ""
 	@echo "Generating coverage reports..."
 	@$(GOCMD) tool cover -html=coverage.out -o coverage.html
@@ -142,7 +173,7 @@ tests: check-mod
 	@$(GOCMD) tool cover -func=coverage.out | grep total | awk '{printf "Total Coverage: %s\n", $$3}'
 	@echo ""
 	@echo "Running benchmarks..."
-	@$(GOTEST) -v -bench=. -benchmem ./...
+	@$(GOTEST) -mod=mod -v -bench=. -benchmem ./...
 	@echo ""
 	@echo "✓ All tests completed"
 	@echo "✓ Coverage report generated: coverage.html"
@@ -178,9 +209,11 @@ deps:
 .PHONY: clean
 clean:
 	@echo "Cleaning..."
-	@$(GOCLEAN)
+	@$(GOCLEAN) -mod=mod
 	@rm -rf ${BUILD_DIR}
 	@rm -f coverage.out coverage.html
+	@rm -rf pkg/mocks
+	@rm -rf vendor
 	@echo "Clean complete"
 
 # Install target
@@ -235,6 +268,11 @@ help:
 	@echo "  build-linux-amd64  Build for Linux (x86_64)"
 	@echo "  build-linux-arm64  Build for Linux (ARM64)"
 	@echo "  build-windows-amd64 Build for Windows (x86_64)"
+	@echo ""
+	@echo "Mock generation targets:"
+	@echo "  install-mockery    Install mockery tool"
+	@echo "  generate-mocks     Generate mocks from interfaces"
+	@echo "  clean-mocks        Remove generated mocks"
 	@echo ""
 	@echo "Development targets:"
 	@echo "  run                Run the application"

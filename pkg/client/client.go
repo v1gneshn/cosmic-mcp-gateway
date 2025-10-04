@@ -11,9 +11,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
 )
+
+// Compile-time check to ensure MCPClient implements interfaces.MCPServer
+var _ interfaces.MCPServer = (*MCPClient)(nil)
 
 type MCPClient struct {
 	name    string

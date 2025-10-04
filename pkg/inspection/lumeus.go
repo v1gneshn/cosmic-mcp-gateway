@@ -12,8 +12,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
+
+// Compile-time check to ensure LumeusClient implements interfaces.InspectionClient
+var _ interfaces.InspectionClient = (*LumeusClient)(nil)
 
 // LumeusClient handles communication with the Lumeus backend inspection endpoint
 type LumeusClient struct {

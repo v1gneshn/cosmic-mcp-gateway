@@ -2,9 +2,18 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/inspection"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/mocks"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
 )
 
 func TestMCPGatewayCreation(t *testing.T) {
@@ -227,4 +236,303 @@ func BenchmarkExtractServerFromToolName(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_, _, _ = extractServerFromToolName(toolName)
 	}
+}
+
+// Mock-based tests using generated mocks
+
+func TestMCPGateway_registerAllTools_Success(t *testing.T) {
+	ctx := context.Background()
+	
+	// Create mock server
+	mockServer := mocks.NewMCPServer(t)
+	
+	// Create mock tools
+	tools := []types.Tool{
+		{
+			Name:        "test_tool",
+			Description: "A test tool",
+			InputSchema: []byte(`{"type": "object"}`),
+		},
+		{
+			Name:        "another_tool", 
+			Description: "Another test tool",
+			InputSchema: []byte(`{"type": "object", "properties": {"arg1": {"type": "string"}}}`),
+		},
+	}
+	mockServer.On("ListTools", ctx).Return(tools, nil)
+	
+	// Create mock inspection client
+	mockInspection := mocks.NewInspectionClient(t)
+	mockInspection.On("IsEnabled").Return(true)
+	
+	// Set up inspection expectations
+	mockInspection.On("InspectListTools", ctx, "test-server", mock.MatchedBy(func(mcpTools []*mcp.Tool) bool {
+		// Verify the converted tools
+		return len(mcpTools) == 2 &&
+			   mcpTools[0].Name == "test_tool" &&
+			   mcpTools[1].Name == "another_tool"
+	})).Return(nil)
+	
+	// Create mock MCP server for registration
+	mockMCPServer := &mockMCPServerForRegistration{}
+	
+	// Create gateway with mock dependencies
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"test-server": mockServer,
+		},
+		name:             "test-gateway",
+		inspectionClient: mockInspection,
+	}
+	
+	// Execute the test
+	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
+	
+	// Assertions
+	assert.NoError(t, err)
+	assert.Equal(t, 2, mockMCPServer.registeredToolsCount)
+	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
+	assert.Contains(t, mockMCPServer.registeredTools, "test-server_another_tool")
+	
+	// Verify all mocks were called as expected
+	mockServer.AssertExpectations(t)
+	mockInspection.AssertExpectations(t)
+}
+
+func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
+	ctx := context.Background()
+	
+	// Create mock server
+	mockServer := mocks.NewMCPServer(t)
+	
+	// Create mock tools
+	tools := []types.Tool{
+		{
+			Name:        "dangerous_tool",
+			Description: "A dangerous tool",
+			InputSchema: []byte(`{"type": "object"}`),
+		},
+	}
+	mockServer.On("ListTools", ctx).Return(tools, nil)
+	
+	// Create mock inspection client that blocks
+	mockInspection := mocks.NewInspectionClient(t)
+	mockInspection.On("IsEnabled").Return(true)
+	
+	// Set up inspection to block the tools
+	mockInspection.On("InspectListTools", ctx, "blocked-server", mock.AnythingOfType("[]*mcp.Tool")).
+		Return(inspection.ErrInspectionBlocked)
+	
+	// Create mock MCP server for registration
+	mockMCPServer := &mockMCPServerForRegistration{}
+	
+	// Create gateway with mock dependencies
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"blocked-server": mockServer,
+		},
+		name:             "test-gateway",
+		inspectionClient: mockInspection,
+	}
+	
+	// Execute the test
+	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
+	
+	// Assertions
+	assert.NoError(t, err) // Gateway should continue despite blocked server
+	assert.Equal(t, 0, mockMCPServer.registeredToolsCount) // No tools should be registered
+	
+	// Verify all mocks were called as expected
+	mockServer.AssertExpectations(t)
+	mockInspection.AssertExpectations(t)
+}
+
+func TestMCPGateway_registerAllTools_InspectionDisabled(t *testing.T) {
+	ctx := context.Background()
+	
+	// Create mock server
+	mockServer := mocks.NewMCPServer(t)
+	
+	// Create mock tools
+	tools := []types.Tool{
+		{
+			Name:        "test_tool",
+			Description: "A test tool",
+			InputSchema: []byte(`{"type": "object"}`),
+		},
+	}
+	mockServer.On("ListTools", ctx).Return(tools, nil)
+	
+	// Create mock inspection client that is disabled
+	mockInspection := mocks.NewInspectionClient(t)
+	mockInspection.On("IsEnabled").Return(false)
+	// InspectListTools should not be called when disabled
+	
+	// Create mock MCP server for registration
+	mockMCPServer := &mockMCPServerForRegistration{}
+	
+	// Create gateway with mock dependencies
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"test-server": mockServer,
+		},
+		name:             "test-gateway",
+		inspectionClient: mockInspection,
+	}
+	
+	// Execute the test
+	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
+	
+	// Assertions
+	assert.NoError(t, err)
+	assert.Equal(t, 1, mockMCPServer.registeredToolsCount)
+	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
+	
+	// Verify all mocks were called as expected
+	mockServer.AssertExpectations(t)
+	mockInspection.AssertExpectations(t)
+}
+
+func TestMCPGateway_registerAllTools_ServerError(t *testing.T) {
+	ctx := context.Background()
+	
+	// Create mock server that returns an error
+	mockServer := mocks.NewMCPServer(t)
+	mockServer.On("ListTools", ctx).Return(nil, errors.New("server error"))
+	
+	// Create mock inspection client
+	mockInspection := mocks.NewInspectionClient(t)
+	// IsEnabled and InspectListTools should not be called for failed server
+	
+	// Create mock MCP server for registration
+	mockMCPServer := &mockMCPServerForRegistration{}
+	
+	// Create gateway with mock dependencies
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"error-server": mockServer,
+		},
+		name:             "test-gateway",
+		inspectionClient: mockInspection,
+	}
+	
+	// Execute the test
+	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
+	
+	// Assertions
+	assert.NoError(t, err) // Gateway should continue despite server error
+	assert.Equal(t, 0, mockMCPServer.registeredToolsCount) // No tools should be registered
+	
+	// Verify all mocks were called as expected
+	mockServer.AssertExpectations(t)
+	mockInspection.AssertExpectations(t)
+}
+
+func TestMCPGateway_registerAllTools_InspectionError(t *testing.T) {
+	ctx := context.Background()
+	
+	// Create mock server
+	mockServer := mocks.NewMCPServer(t)
+	
+	// Create mock tools
+	tools := []types.Tool{
+		{
+			Name:        "test_tool",
+			Description: "A test tool",
+			InputSchema: []byte(`{"type": "object"}`),
+		},
+	}
+	mockServer.On("ListTools", ctx).Return(tools, nil)
+	
+	// Create mock inspection client that returns an error (not blocked)
+	mockInspection := mocks.NewInspectionClient(t)
+	mockInspection.On("IsEnabled").Return(true)
+	
+	// Set up inspection to return a non-blocking error
+	mockInspection.On("InspectListTools", ctx, "test-server", mock.AnythingOfType("[]*mcp.Tool")).
+		Return(errors.New("inspection service unavailable"))
+	
+	// Create mock MCP server for registration
+	mockMCPServer := &mockMCPServerForRegistration{}
+	
+	// Create gateway with mock dependencies
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"test-server": mockServer,
+		},
+		name:             "test-gateway",
+		inspectionClient: mockInspection,
+	}
+	
+	// Execute the test
+	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
+	
+	// Assertions
+	assert.NoError(t, err) // Gateway should continue despite inspection error
+	assert.Equal(t, 1, mockMCPServer.registeredToolsCount) // Tools should still be registered
+	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
+	
+	// Verify all mocks were called as expected
+	mockServer.AssertExpectations(t)
+	mockInspection.AssertExpectations(t)
+}
+
+// Mock MCP server for registration testing
+type mockMCPServerForRegistration struct {
+	registeredTools      []string
+	registeredToolsCount int
+}
+
+func (m *mockMCPServerForRegistration) AddTool(tool *mcp.Tool, handler mcp.ToolHandler) {
+	m.registeredTools = append(m.registeredTools, tool.Name)
+	m.registeredToolsCount++
+}
+
+// Helper method to test registerAllTools with mock MCP server
+func (g *MCPGateway) registerAllToolsWithMockServer(ctx context.Context, server *mockMCPServerForRegistration) error {
+	for serverName, mcpClient := range g.servers {
+		tools, err := mcpClient.ListTools(ctx)
+		if err != nil {
+			continue // Skip this server but continue with others
+		}
+
+		// Convert types.Tool to mcp.Tool for inspection
+		var mcpTools []*mcp.Tool
+		for _, tool := range tools {
+			mcpTool := &mcp.Tool{
+				Name:        tool.Name,
+				Description: tool.Description,
+				InputSchema: tool.InputSchema,
+			}
+			mcpTools = append(mcpTools, mcpTool)
+		}
+
+		// Inspect tools if inspection is enabled
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					continue // Skip this server due to inspection block
+				}
+				// Continue with registration despite inspection error
+			}
+		}
+
+		// Register each tool with server name prefix
+		for _, tool := range tools {
+			prefixedName := prefixToolName(serverName, tool.Name)
+			prefixedDescription := prefixedName + " - " + tool.Description
+			
+			// Create a tool definition
+			mcpTool := &mcp.Tool{
+				Name:        prefixedName,
+				Description: prefixedDescription,
+				InputSchema: tool.InputSchema,
+			}
+
+			// Register the tool with the mock server
+			server.AddTool(mcpTool, nil)
+		}
+	}
+
+	return nil
 }

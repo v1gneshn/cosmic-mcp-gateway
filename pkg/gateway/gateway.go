@@ -10,13 +10,14 @@ import (
 	"github.com/okulis/cosmic-mcp-gateway/pkg/client"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/inspection"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
 )
 
 // MCPGateway implements the MCP server interface and acts as a gateway to multiple MCP servers
 type MCPGateway struct {
-	servers          map[string]*client.MCPClient
+	servers          map[string]interfaces.MCPServer
 	name             string
 	inspectionClient inspection.Client
 }
@@ -24,7 +25,7 @@ type MCPGateway struct {
 // NewMCPGateway creates a new MCP gateway instance
 func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig) (*MCPGateway, error) {
 	gateway := &MCPGateway{
-		servers:          make(map[string]*client.MCPClient),
+		servers:          make(map[string]interfaces.MCPServer),
 		name:             name,
 		inspectionClient: inspection.NewClientFromEnv(),
 	}
