@@ -291,5 +291,8 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	}
 
 	// Send inspection request
-	return c.sendInspectionRequest(ctx, []UserActivityLog{logEntry})
+	logger.Debug(ctx, "Sending tool call inspection request")
+	err := c.sendInspectionRequest(ctx, []UserActivityLog{logEntry})
+	logger.Debug(ctx, "=== LUMEUS TOOL CALL INSPECTION END (error: %v) ===", err)
+	return err
 }

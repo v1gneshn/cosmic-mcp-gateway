@@ -92,11 +92,11 @@ func Initialize(cfg *Config) error {
 
 	cores := []zapcore.Core{fileCore}
 
-	// Console core if enabled
+	// Console core if enabled (use stderr to avoid interfering with stdout MCP protocol)
 	if cfg.ConsoleLog {
 		consoleCore := zapcore.NewCore(
 			zapcore.NewConsoleEncoder(consoleEncoderConfig),
-			zapcore.AddSync(os.Stdout),
+			zapcore.AddSync(os.Stderr),
 			level,
 		)
 		cores = append(cores, consoleCore)

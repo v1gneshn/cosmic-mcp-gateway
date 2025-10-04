@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
 
 // Common errors
@@ -73,11 +74,13 @@ type NoOpClient struct{}
 
 // InspectListTools implements Client interface (no-op)
 func (n *NoOpClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error {
+	logger.Debug(ctx, "NoOpClient: Skipping list tools inspection for server %s (%d tools)", serverName, len(tools))
 	return nil
 }
 
 // InspectCallTool implements Client interface (no-op)
 func (n *NoOpClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error {
+	logger.Debug(ctx, "NoOpClient: Skipping tool call inspection for server %s, tool %s", serverName, toolName)
 	return nil
 }
 
