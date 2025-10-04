@@ -9,21 +9,24 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/client"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/inspection"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
 )
 
 // MCPGateway implements the MCP server interface and acts as a gateway to multiple MCP servers
 type MCPGateway struct {
-	servers map[string]*client.MCPClient
-	name    string
+	servers          map[string]*client.MCPClient
+	name             string
+	inspectionClient inspection.Client
 }
 
 // NewMCPGateway creates a new MCP gateway instance
 func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig) (*MCPGateway, error) {
 	gateway := &MCPGateway{
-		servers: make(map[string]*client.MCPClient),
-		name:    name,
+		servers:          make(map[string]*client.MCPClient),
+		name:             name,
+		inspectionClient: inspection.NewClientFromEnv(),
 	}
 
 	logger.Info(ctx, "Initializing MCP Gateway '%s' with %d backend servers", name, len(servers))
@@ -91,6 +94,30 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 		if err != nil {
 			logger.Error(ctx, "Failed to get tools from server %s: %v", serverName, err)
 			continue // Skip this server but continue with others
+		}
+
+		// Convert types.Tool to mcp.Tool for inspection
+		var mcpTools []*mcp.Tool
+		for _, tool := range tools {
+			mcpTool := &mcp.Tool{
+				Name:        tool.Name,
+				Description: tool.Description,
+				InputSchema: tool.InputSchema,
+			}
+			mcpTools = append(mcpTools, mcpTool)
+		}
+
+		// Inspect tools if inspection is enabled
+		if g.inspectionClient.IsEnabled() {
+			logger.Debug(ctx, "Inspecting tools from server: %s", serverName)
+			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "Tool listing blocked by inspection for server %s, skipping registration", serverName)
+					continue // Skip this server due to inspection block
+				}
+				logger.Error(ctx, "Inspection failed for server %s, continuing with registration: %v", serverName, err)
+				// Continue with registration despite inspection error
+			}
 		}
 
 		// Register each tool with server name prefix
