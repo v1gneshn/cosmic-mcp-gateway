@@ -1,0 +1,258 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/client"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/inspection"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
+	"github.com/okulis/cosmic-mcp-gateway/pkg/types"
+)
+
+// MCPGateway implements the MCP server interface and acts as a gateway to multiple MCP servers
+type MCPGateway struct {
+	servers          map[string]interfaces.MCPServer
+	name             string
+	inspectionClient inspection.Client
+}
+
+// NewMCPGateway creates a new MCP gateway instance
+func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig) (*MCPGateway, error) {
+	gateway := &MCPGateway{
+		servers:          make(map[string]interfaces.MCPServer),
+		name:             name,
+		inspectionClient: inspection.NewClientFromEnv(),
+	}
+
+	logger.Info(ctx, "Initializing MCP Gateway '%s' with %d backend servers", name, len(servers))
+
+	// Initialize connections to all backend servers
+	for serverName, serverConfig := range servers {
+		func(serverName string, serverConfig config.ServerConfig) {
+			logger.Info(ctx, "Connecting to backend server: %s", serverName)
+			
+			mcpClient, err := client.New(ctx, serverName, serverConfig)
+			if err != nil {
+				logger.Error(ctx, "Failed to create client for server %s: %v", serverName, err)
+				return // Skip this server but continue with others
+			}
+			
+			// If initialization fails, we need to close the client
+			// If it succeeds, we keep it open and add to gateway.servers
+			initialized := false
+			defer func() {
+				if !initialized && mcpClient != nil {
+					mcpClient.Close()
+				}
+			}()
+
+			if err := mcpClient.Initialize(ctx); err != nil {
+				logger.Error(ctx, "Failed to initialize client for server %s: %v", serverName, err)
+				return // Skip this server but continue with others
+			}
+
+			// Mark as initialized so defer won't close it
+			initialized = true
+			gateway.servers[serverName] = mcpClient
+			logger.Info(ctx, "Successfully connected to backend server: %s", serverName)
+		}(serverName, serverConfig)
+	}
+
+	if len(gateway.servers) == 0 {
+		return nil, fmt.Errorf("failed to connect to any backend servers")
+	}
+
+	logger.Info(ctx, "Gateway initialized with %d/%d backend servers", len(gateway.servers), len(servers))
+	return gateway, nil
+}
+
+// RunStdio runs the gateway as an MCP server over stdio
+func (g *MCPGateway) RunStdio(ctx context.Context) error {
+	logger.Info(ctx, "Starting MCP Gateway server over stdio")
+
+	// Create MCP server with implementation info
+	impl := &mcp.Implementation{
+		Name:    g.name,
+		Version: "1.0.0",
+	}
+	
+	server := mcp.NewServer(impl, nil)
+
+	// Discover tools from all backend servers and register them
+	if err := g.registerAllTools(ctx, server); err != nil {
+		return fmt.Errorf("failed to register tools: %w", err)
+	}
+
+	// Run server over stdio
+	transport := &mcp.StdioTransport{}
+	
+	logger.Info(ctx, "MCP Gateway server started and listening on stdio")
+	return server.Run(ctx, transport)
+}
+
+// registerAllTools discovers tools from all backend servers and registers them with the MCP server
+func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) error {
+	logger.Info(ctx, "Discovering and registering tools from backend servers")
+
+	for serverName, mcpClient := range g.servers {
+		logger.Debug(ctx, "Getting tools from server: %s", serverName)
+		
+		tools, err := mcpClient.ListTools(ctx)
+		if err != nil {
+			logger.Error(ctx, "Failed to get tools from server %s: %v", serverName, err)
+			continue // Skip this server but continue with others
+		}
+
+		// Convert types.Tool to mcp.Tool for inspection
+		var mcpTools []*mcp.Tool
+		for _, tool := range tools {
+			mcpTool := &mcp.Tool{
+				Name:        tool.Name,
+				Description: tool.Description,
+				InputSchema: tool.InputSchema,
+			}
+			mcpTools = append(mcpTools, mcpTool)
+		}
+
+		// Inspect tools if inspection is enabled
+		if g.inspectionClient.IsEnabled() {
+			logger.Debug(ctx, "Inspecting tools from server: %s", serverName)
+			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "Tool listing blocked by inspection for server %s, skipping registration", serverName)
+					continue // Skip this server due to inspection block
+				}
+				logger.Error(ctx, "Inspection failed for server %s, continuing with registration: %v", serverName, err)
+				// Continue with registration despite inspection error
+			}
+		}
+
+		// Register each tool with server name prefix
+		for _, tool := range tools {
+			prefixedName := prefixToolName(serverName, tool.Name)
+			prefixedDescription := fmt.Sprintf("[%s] %s", serverName, tool.Description)
+			
+			// Create a tool definition
+			mcpTool := &mcp.Tool{
+				Name:        prefixedName,
+				Description: prefixedDescription,
+				InputSchema: tool.InputSchema,
+			}
+
+			// Create a handler for this specific tool
+			handler := g.createToolHandler(serverName, tool.Name)
+			
+			// Register the tool with the server
+			server.AddTool(mcpTool, handler)
+			
+			logger.Debug(ctx, "Registered tool: %s (from %s)", prefixedName, serverName)
+		}
+
+		logger.Info(ctx, "Registered %d tools from server %s", len(tools), serverName)
+	}
+
+	return nil
+}
+
+// createToolHandler creates a handler function for a specific tool on a specific server
+func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHandler {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		logger.Debug(ctx, "Handling tool call - Server: %s, Tool: %s", serverName, toolName)
+
+		// Find the appropriate backend server
+		mcpClient, exists := g.servers[serverName]
+		if !exists {
+			return nil, fmt.Errorf("server %s not found", serverName)
+		}
+
+		// Convert arguments from raw message to map
+		var arguments map[string]interface{}
+		if len(request.Params.Arguments) > 0 {
+			if err := json.Unmarshal(request.Params.Arguments, &arguments); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal arguments: %w", err)
+			}
+		}
+
+		// Create a new request with the original tool name (without server prefix)
+		backendRequest := types.CallToolRequest{
+			Name:      toolName,
+			Arguments: arguments,
+		}
+
+		// Call the backend server
+		logger.Debug(ctx, "Calling backend server %s with tool %s", serverName, toolName)
+		result, err := mcpClient.CallTool(ctx, backendRequest)
+		if err != nil {
+			logger.Error(ctx, "Tool call failed for %s/%s: %v", serverName, toolName, err)
+			return nil, fmt.Errorf("tool call to %s failed: %w", serverName, err)
+		}
+
+		logger.Debug(ctx, "Tool call successful for %s/%s", serverName, toolName)
+
+		// Convert result to MCP format
+		mcpResult := &mcp.CallToolResult{
+			Content: result.Content,
+			IsError: result.IsError,
+		}
+
+		return mcpResult, nil
+	}
+}
+
+// Close closes all backend server connections
+func (g *MCPGateway) Close() error {
+	logger.Info(context.Background(), "Closing gateway connections to %d servers", len(g.servers))
+	
+	var errors []string
+	for serverName, mcpClient := range g.servers {
+		if err := mcpClient.Close(); err != nil {
+			errors = append(errors, fmt.Sprintf("failed to close %s: %v", serverName, err))
+		}
+	}
+
+	if len(errors) > 0 {
+		return fmt.Errorf("errors closing servers: %s", strings.Join(errors, "; "))
+	}
+
+	return nil
+}
+
+// GetServerNames returns the list of connected server names
+func (g *MCPGateway) GetServerNames() []string {
+	names := make([]string, 0, len(g.servers))
+	for name := range g.servers {
+		names = append(names, name)
+	}
+	return names
+}
+
+// GetServerCount returns the number of connected backend servers
+func (g *MCPGateway) GetServerCount() int {
+	return len(g.servers)
+}
+
+// prefixToolName creates a prefixed tool name with server name
+func prefixToolName(serverName, toolName string) string {
+	return fmt.Sprintf("%s_%s", serverName, toolName)
+}
+
+// extractServerFromToolName extracts server name and original tool name from a prefixed tool name
+func extractServerFromToolName(prefixedToolName string) (serverName, toolName string, err error) {
+	if prefixedToolName == "" {
+		return "", "", fmt.Errorf("empty tool name")
+	}
+
+	parts := strings.SplitN(prefixedToolName, "_", 2)
+	if len(parts) == 1 {
+		// No underscore found, treat as invalid for gateway routing
+		return "", "", fmt.Errorf("tool name must contain server prefix separated by underscore")
+	}
+
+	return parts[0], parts[1], nil
+}
