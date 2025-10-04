@@ -31,7 +31,7 @@ Create an `mcp.json` file with your MCP server configurations:
 ## Running
 
 ```bash
-go run main.go
+make build
 ```
 
 The gateway will:
