@@ -34,22 +34,34 @@ func NewMCPGateway(ctx context.Context, name string, servers map[string]config.S
 
 	// Initialize connections to all backend servers
 	for serverName, serverConfig := range servers {
-		logger.Info(ctx, "Connecting to backend server: %s", serverName)
-		
-		mcpClient, err := client.New(ctx, serverName, serverConfig)
-		if err != nil {
-			logger.Error(ctx, "Failed to create client for server %s: %v", serverName, err)
-			continue // Skip this server but continue with others
-		}
+		func(serverName string, serverConfig config.ServerConfig) {
+			logger.Info(ctx, "Connecting to backend server: %s", serverName)
+			
+			mcpClient, err := client.New(ctx, serverName, serverConfig)
+			if err != nil {
+				logger.Error(ctx, "Failed to create client for server %s: %v", serverName, err)
+				return // Skip this server but continue with others
+			}
+			
+			// If initialization fails, we need to close the client
+			// If it succeeds, we keep it open and add to gateway.servers
+			initialized := false
+			defer func() {
+				if !initialized && mcpClient != nil {
+					mcpClient.Close()
+				}
+			}()
 
-		if err := mcpClient.Initialize(ctx); err != nil {
-			logger.Error(ctx, "Failed to initialize client for server %s: %v", serverName, err)
-			mcpClient.Close()
-			continue // Skip this server but continue with others
-		}
+			if err := mcpClient.Initialize(ctx); err != nil {
+				logger.Error(ctx, "Failed to initialize client for server %s: %v", serverName, err)
+				return // Skip this server but continue with others
+			}
 
-		gateway.servers[serverName] = mcpClient
-		logger.Info(ctx, "Successfully connected to backend server: %s", serverName)
+			// Mark as initialized so defer won't close it
+			initialized = true
+			gateway.servers[serverName] = mcpClient
+			logger.Info(ctx, "Successfully connected to backend server: %s", serverName)
+		}(serverName, serverConfig)
 	}
 
 	if len(gateway.servers) == 0 {
