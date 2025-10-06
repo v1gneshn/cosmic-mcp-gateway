@@ -32,17 +32,17 @@ func (_m *LumeusAPI) IsHealthy(ctx context.Context) error {
 	return r0
 }
 
-// SendInspectionRequest provides a mock function with given fields: ctx, logs
-func (_m *LumeusAPI) SendInspectionRequest(ctx context.Context, logs []interfaces.LumeusUserActivityLog) error {
-	ret := _m.Called(ctx, logs)
+// SendInspectionRequest provides a mock function with given fields: ctx, log
+func (_m *LumeusAPI) SendInspectionRequest(ctx context.Context, log interfaces.LumeusUserActivityLog) error {
+	ret := _m.Called(ctx, log)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SendInspectionRequest")
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, []interfaces.LumeusUserActivityLog) error); ok {
-		r0 = rf(ctx, logs)
+	if rf, ok := ret.Get(0).(func(context.Context, interfaces.LumeusUserActivityLog) error); ok {
+		r0 = rf(ctx, log)
 	} else {
 		r0 = ret.Error(0)
 	}

@@ -171,6 +171,19 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 			return nil, fmt.Errorf("server %s not found", serverName)
 		}
 
+        // Pre-call inspection/logging (Request event), mirroring Python plugin behavior
+        if g.inspectionClient.IsEnabled() {
+            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil); err != nil {
+                if err == inspection.ErrInspectionBlocked {
+                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
+                    // Return a shaped response with exact blocking text expected by detectors
+                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+                }
+                logger.Warn(ctx, "Pre-call inspection error for %s/%s: %v", serverName, toolName, err)
+            }
+        }
+
 		// Convert arguments from raw message to map
 		var arguments map[string]interface{}
 		if len(request.Params.Arguments) > 0 {
@@ -200,6 +213,20 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 			Content: result.Content,
 			IsError: result.IsError,
 		}
+
+        // Post-call inspection/logging (Response event)
+        if g.inspectionClient.IsEnabled() {
+            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult); err != nil {
+                if err == inspection.ErrInspectionBlocked {
+                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
+                    // Overwrite response with expected blocking text
+                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+                }
+                // Post-call errors should not fail the tool call path
+                logger.Warn(ctx, "Post-call inspection error for %s/%s: %v", serverName, toolName, err)
+            }
+        }
 
 		return mcpResult, nil
 	}

@@ -24,7 +24,7 @@ func main() {
 	var (
 		configFile     = flag.String("config", "mcp.json", "Path to MCP configuration file")
 		mcpJsonPath    = flag.String("mcp-json-path", "", "Path to MCP JSON configuration file (for gateway mode)")
-		gatewayName    = flag.String("gateway-name", "cosmic-mcp-gateway", "Name of the gateway configuration in mcp.json")
+		gatewayName    = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in mcp.json")
 		showVersion    = flag.Bool("version", false, "Show version information")
 		debug          = flag.Bool("debug", false, "Enable debug logging")
 		logFile        = flag.String("log-file", "logs/mcp-gateway.log", "Path to log file")

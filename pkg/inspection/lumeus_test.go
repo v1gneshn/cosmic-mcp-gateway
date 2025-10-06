@@ -15,28 +15,45 @@ import (
 )
 
 func TestLumeusClient_InspectListTools_Success(t *testing.T) {
+	callCount := 0
+	var requestUUID, responseUUID string
+
 	// Create a test server that responds with 200 OK
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/post_mcp_log", r.URL.Path)
 		assert.Equal(t, "POST", r.Method)
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 
-		// Parse the request body to verify it's correctly formatted
-		var request InspectionRequest
-		err := json.NewDecoder(r.Body).Decode(&request)
+        // Parse the request body to verify it's correctly formatted (single log)
+        var request InspectionRequest
+        err := json.NewDecoder(r.Body).Decode(&request)
 		require.NoError(t, err)
 
-		// Verify the request structure
-		require.Len(t, request.UserActivityLogs, 1)
-		log := request.UserActivityLogs[0]
-		
-		assert.Equal(t, "Response", log.EventType)
-		assert.Equal(t, "api2.cursor.sh", log.Source)
-		assert.Contains(t, log.ReqPrompt, "test-server")
-		assert.Contains(t, log.ReqPrompt, "List Tool")
-		assert.Contains(t, *log.RespPrompt, "test_tool")
-		assert.Equal(t, []string{"List Tool"}, log.AccessTypes)
-		assert.Equal(t, "Monitor", log.FinalAction)
+		callCount++
+
+		if callCount == 1 {
+			// First call should be Request event
+			assert.Equal(t, "Request", request.EventType)
+			assert.Equal(t, "api2.cursor.sh", request.Source)
+			assert.Contains(t, request.ReqPrompt, "test-server")
+			assert.Equal(t, []string{"List Tool"}, request.AccessTypes)
+			assert.Equal(t, "Monitor", request.FinalAction)
+			requestUUID = request.UUID
+		} else if callCount == 2 {
+			// Second call should be Response event with same UUID
+			assert.Equal(t, "Response", request.EventType)
+			assert.Equal(t, "api2.cursor.sh", request.Source)
+			assert.Contains(t, request.ReqPrompt, "test-server")
+			assert.Contains(t, request.ReqPrompt, "List Tool")
+			assert.NotNil(t, request.RespPrompt)
+			assert.Contains(t, *request.RespPrompt, "test_tool")
+			assert.Equal(t, []string{"List Tool"}, request.AccessTypes)
+			assert.Equal(t, "Monitor", request.FinalAction)
+			responseUUID = request.UUID
+
+			// Verify ID stitching - both events should have same UUID
+			assert.Equal(t, requestUUID, responseUUID, "Request and response should have same UUID for stitching")
+		}
 
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(InspectionResponse{Status: "success"})
@@ -158,20 +175,18 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 		assert.Equal(t, "/post_mcp_log", r.URL.Path)
 		assert.Equal(t, "POST", r.Method)
 
-		// Parse the request body to verify it's correctly formatted
-		var request InspectionRequest
-		err := json.NewDecoder(r.Body).Decode(&request)
+        // Parse the request body to verify it's correctly formatted (single log)
+        var request InspectionRequest
+        err := json.NewDecoder(r.Body).Decode(&request)
 		require.NoError(t, err)
 
-		// Verify the request structure
-		require.Len(t, request.UserActivityLogs, 1)
-		log := request.UserActivityLogs[0]
-		
-		assert.Equal(t, "Response", log.EventType)
-		assert.Contains(t, log.ReqPrompt, "test-server")
-		assert.Contains(t, log.ReqPrompt, "test_tool")
-		assert.Contains(t, *log.RespPrompt, "Tool executed successfully")
-		assert.Equal(t, []string{"Tool Call"}, log.AccessTypes)
+        // Verify the request structure (single log fields)
+        assert.Equal(t, "Response", request.EventType)
+        assert.Contains(t, request.ReqPrompt, "test-server")
+        assert.Contains(t, request.ReqPrompt, "test_tool")
+        assert.NotNil(t, request.RespPrompt)
+        assert.Contains(t, *request.RespPrompt, "Tool executed successfully")
+        assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
 
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(InspectionResponse{Status: "success"})

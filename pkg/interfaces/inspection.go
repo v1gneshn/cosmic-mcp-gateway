@@ -27,8 +27,8 @@ type InspectionClient interface {
 
 // LumeusAPI represents the interface for Lumeus backend API operations
 type LumeusAPI interface {
-	// SendInspectionRequest sends inspection logs to the Lumeus backend
-	SendInspectionRequest(ctx context.Context, logs []LumeusUserActivityLog) error
+    // SendInspectionRequest sends a single inspection log to the Lumeus backend
+    SendInspectionRequest(ctx context.Context, log LumeusUserActivityLog) error
 	
 	// IsHealthy checks if the Lumeus backend is healthy
 	IsHealthy(ctx context.Context) error
@@ -67,10 +67,8 @@ type LumeusUserActivityLog struct {
 	ActivityAdditionalDetails []interface{} `json:"activity_additional_details"`
 }
 
-// LumeusInspectionRequest represents the complete request to the Lumeus inspection endpoint
-type LumeusInspectionRequest struct {
-	UserActivityLogs []LumeusUserActivityLog `json:"user_activity_logs"`
-}
+// LumeusInspectionRequest is the single log payload sent to the inspection endpoint
+type LumeusInspectionRequest = LumeusUserActivityLog
 
 // LumeusInspectionResponse represents the response from the Lumeus inspection endpoint
 type LumeusInspectionResponse struct {

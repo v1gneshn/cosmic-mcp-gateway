@@ -60,9 +60,8 @@ type UserActivityLog struct {
 }
 
 // InspectionRequest represents the complete request to the inspection endpoint
-type InspectionRequest struct {
-	UserActivityLogs []UserActivityLog `json:"user_activity_logs"`
-}
+// For Lumeus, we send a single log entry as the request body
+type InspectionRequest = UserActivityLog
 
 // InspectionResponse represents the response from the inspection endpoint
 type InspectionResponse struct {
@@ -106,11 +105,33 @@ func NewLumeusClient(config Config) (*LumeusClient, error) {
 func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error {
 	logger.Debug(ctx, "Inspecting list tools response for server: %s, tools count: %d", serverName, len(tools))
 
-	// Create a single log entry for all tools
-	logEntry := c.createBaseLogEntry()
-	logEntry.EventType = "Response"
-	logEntry.ReqPrompt = fmt.Sprintf("MCP Server: %s, Action: 'List Tool'", serverName)
-	logEntry.AccessTypes = []string{"List Tool"}
+    // Generate a single shared UUID for request/response pair (same ID for stitching)
+    sharedUUID := uuid.New().String()
+
+    // First, send a 'Request' style log to mirror Lumeus Python plugin behavior
+    reqLog := c.createBaseLogEntry()
+    reqLog.EventType = "Request"
+    // Match Python plugin format: "list tools for mcp server: {servername}"
+    reqLog.ReqPrompt = fmt.Sprintf("list tools for mcp server: %s", serverName)
+    reqLog.AccessTypes = []string{"List Tool"}
+    reqLog.UUID = sharedUUID // Use same UUID for stitching
+
+    if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+        // If explicitly blocked, propagate to caller so registration can be skipped
+        if err == ErrInspectionBlocked {
+            logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool listing blocked for %s", serverName)
+            return err
+        }
+        // Non-blocking errors should not stop the flow
+        logger.Warn(ctx, "List tools request inspection error for server %s: %v", serverName, err)
+    }
+
+    // Then, send a 'Response' style log including the discovered tools
+    logEntry := c.createBaseLogEntry()
+    logEntry.EventType = "Response"
+    logEntry.ReqPrompt = fmt.Sprintf("MCP Server: %s, Action: 'List Tool'", serverName)
+    logEntry.AccessTypes = []string{"List Tool"}
+    logEntry.UUID = sharedUUID // Use same UUID for stitching
 
 	// Format all tools into resp_prompt
 	var respPrompt string
@@ -119,8 +140,8 @@ func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, 
 	}
 	logEntry.RespPrompt = &respPrompt
 
-	// Send inspection request
-	return c.sendInspectionRequest(ctx, []UserActivityLog{logEntry})
+    // Send inspection request (single log payload)
+    return c.sendInspectionRequest(ctx, logEntry)
 }
 
 // formatToolForInspection formats a single tool for inspection
@@ -187,10 +208,9 @@ func (c *LumeusClient) createBaseLogEntry() UserActivityLog {
 }
 
 // sendInspectionRequest sends the inspection request to the backend
-func (c *LumeusClient) sendInspectionRequest(ctx context.Context, logs []UserActivityLog) error {
-	request := InspectionRequest{
-		UserActivityLogs: logs,
-	}
+func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivityLog) error {
+    // Build the request payload as a single log entry
+    request := InspectionRequest(log)
 
 	// Marshal request to JSON
 	requestBody, err := json.Marshal(request)
@@ -199,7 +219,7 @@ func (c *LumeusClient) sendInspectionRequest(ctx context.Context, logs []UserAct
 		return fmt.Errorf("failed to marshal inspection request: %w", err)
 	}
 
-	// Create HTTP request
+    // Create HTTP request
 	url := fmt.Sprintf("%s/post_mcp_log", c.baseURL)
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(requestBody))
 	if err != nil {
@@ -250,49 +270,151 @@ func (c *LumeusClient) GetName() string {
 func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error {
 	logger.Debug(ctx, "Inspecting tool call for server: %s, tool: %s", serverName, toolName)
 
-	// Create log entry for tool call
-	logEntry := c.createBaseLogEntry()
-	logEntry.EventType = "Request"
-	logEntry.ReqPrompt = fmt.Sprintf("MCP Server: %s, Tool: %s", serverName, toolName)
-	logEntry.AccessTypes = []string{"Tool Call"}
+    // Generate a single shared UUID for request/response pair (same ID for stitching)
+    sharedUUID := uuid.New().String()
 
-	// Add request arguments if present
-	if request != nil && len(request.Params.Arguments) > 0 {
-		var args map[string]interface{}
-		if err := json.Unmarshal(request.Params.Arguments, &args); err == nil {
-			argsJSON, _ := json.Marshal(args)
-			logEntry.ReqPrompt += fmt.Sprintf(", Arguments: %s", string(argsJSON))
-		}
-	}
+    // First, send the request log matching Python plugin format exactly
+    reqLog := c.createBaseLogEntry()
+    reqLog.EventType = "Request"
+    reqLog.UUID = sharedUUID // Use same UUID for stitching
+    reqLog.AccessTypes = []string{"Call Tool"}
 
-	// Add response if present
-	if response != nil {
-		var respContent string
-		if response.IsError {
-			respContent = "Error: "
-		}
-		for i, content := range response.Content {
-			if i > 0 {
-				respContent += "\n"
-			}
-			// Handle different content types
-			switch c := content.(type) {
-			case *mcp.TextContent:
-				respContent += c.Text
-			case *mcp.ImageContent:
-				respContent += "[Image Content]"
-			default:
-				contentJSON, _ := json.Marshal(content)
-				respContent += string(contentJSON)
-			}
-		}
-		logEntry.RespPrompt = &respContent
-		logEntry.EventType = "Response"
-	}
+    // Format request prompt to match lumeus-gateway format exactly
+    reqPrompt := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
 
-	// Send inspection request
-	logger.Debug(ctx, "Sending tool call inspection request")
-	err := c.sendInspectionRequest(ctx, []UserActivityLog{logEntry})
-	logger.Debug(ctx, "=== LUMEUS TOOL CALL INSPECTION END (error: %v) ===", err)
-	return err
+    // Add formatted parameters exactly like lumeus-gateway Python plugin
+    if request != nil && len(request.Params.Arguments) > 0 {
+        var args map[string]interface{}
+        if err := json.Unmarshal(request.Params.Arguments, &args); err == nil && len(args) > 0 {
+            reqPrompt += "\nParameters:"
+            for paramName, paramValue := range args {
+                // Convert complex values to string representation exactly like Python
+                var paramStr string
+                switch v := paramValue.(type) {
+                case map[string]interface{}, []interface{}:
+                    paramStr = fmt.Sprintf("%v", v)
+                default:
+                    paramStr = fmt.Sprintf("%v", v)
+                }
+                reqPrompt += fmt.Sprintf("\n\t%s: %s", paramName, paramStr)
+            }
+        } else {
+            reqPrompt += "\nParameters:\n\tNone"
+        }
+    } else {
+        reqPrompt += "\nParameters:\n\tNone"
+    }
+
+    reqLog.ReqPrompt = reqPrompt
+
+    // Send request log
+    if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+        if err == ErrInspectionBlocked {
+            logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
+            return err
+        }
+        logger.Warn(ctx, "Tool call request inspection error for %s/%s: %v", serverName, toolName, err)
+    }
+
+    // Then send response log if response is present (matching Python plugin exactly)
+    if response != nil {
+        respLog := c.createBaseLogEntry()
+        respLog.EventType = "Response"
+        respLog.UUID = sharedUUID // Use same UUID for stitching
+        respLog.ReqPrompt = "MCP server response"  // Matches Python plugin line 186
+        respLog.AccessTypes = []string{"Call Tool"}
+
+        // Extract response content using the same approach as Python plugin
+        resp := "test" // Default fallback like Python plugin line 170
+
+        // Try to extract meaningful body content first (like Python plugin extract_body_content)
+        bodies := make([]string, 0)
+        for _, content := range response.Content {
+            switch cval := content.(type) {
+            case *mcp.TextContent:
+                text := strings.TrimSpace(cval.Text)
+                if text != "" {
+                    // Try to parse as JSON and extract body fields like Python plugin
+                    if extractedBodies := extractBodiesFromText(text); len(extractedBodies) > 0 {
+                        bodies = append(bodies, extractedBodies...)
+                    } else {
+                        // Use raw text if no body fields found
+                        bodies = append(bodies, text)
+                    }
+                }
+            case *mcp.ImageContent:
+                bodies = append(bodies, "[Image Content]")
+            default:
+                // Fallback to string representation
+                bodies = append(bodies, fmt.Sprintf("%v", content))
+            }
+        }
+
+        // Join multiple body values with separators like Python plugin (line 175)
+        if len(bodies) > 0 {
+            resp = strings.Join(bodies, "\n---\n")
+        }
+
+        respLog.RespPrompt = &resp
+
+        // Send response log
+        if err := c.sendInspectionRequest(ctx, respLog); err != nil {
+            logger.Warn(ctx, "Tool call response inspection error for %s/%s: %v", serverName, toolName, err)
+        }
+    }
+
+    logger.Debug(ctx, "=== LUMEUS TOOL CALL INSPECTION END ===")
+    return nil
+}
+
+// extractBodiesFromText attempts to parse text as JSON and extract useful body fields,
+// mirroring the Python plugin heuristics. Falls back to no extraction if not JSON.
+func extractBodiesFromText(text string) []string {
+    text = strings.TrimSpace(text)
+    if text == "" {
+        return nil
+    }
+    var parsed interface{}
+    if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+        // Not JSON
+        return nil
+    }
+    return extractBodiesFromParsed(parsed)
+}
+
+// extractBodiesFromParsed extracts body strings from common API shapes
+func extractBodiesFromParsed(parsed interface{}) []string {
+    bodies := make([]string, 0)
+    switch v := parsed.(type) {
+    case map[string]interface{}:
+        // Pattern: {"issues": [{"body": "..."}]}
+        if issues, ok := v["issues"].([]interface{}); ok {
+            for _, it := range issues {
+                if m, ok := it.(map[string]interface{}); ok {
+                    if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
+                        bodies = append(bodies, body)
+                    }
+                }
+            }
+        } else if items, ok := v["items"].([]interface{}); ok {
+            for _, it := range items {
+                if m, ok := it.(map[string]interface{}); ok {
+                    if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
+                        bodies = append(bodies, body)
+                    }
+                }
+            }
+        } else if body, ok := v["body"].(string); ok && strings.TrimSpace(body) != "" {
+            bodies = append(bodies, body)
+        }
+    case []interface{}:
+        for _, it := range v {
+            if m, ok := it.(map[string]interface{}); ok {
+                if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
+                    bodies = append(bodies, body)
+                }
+            }
+        }
+    }
+    return bodies
 }
