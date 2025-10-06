@@ -189,19 +189,10 @@ func (c *LumeusClient) extractParametersFromSchema(schema interface{}) []string 
 func (c *LumeusClient) createBaseLogEntry() UserActivityLog {
 	return UserActivityLog{
 		UUID:                      uuid.New().String(),
-		Source:                    "api2.cursor.sh",
+		Source:                    "",
 		FinalAction:               "Monitor",
 		FirewallPolicyApplied:     false,
 		Host:                      c.hostname,
-		Model:                     "gpt4o",
-		Temperature:               nil,
-		PromptTokens:              nil,
-		CompletionTokens:          nil,
-		Filename:                  nil,
-		Vendor:                    nil,
-		LogAction:                 0,
-		Serial:                    nil,
-		UserProviderType:          nil,
 		ActivityAdditionalDetails: []interface{}{},
 		Detections:                []string{},
 	}
