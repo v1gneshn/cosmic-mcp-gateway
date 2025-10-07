@@ -12,13 +12,13 @@ import (
 type InspectionClient interface {
 	// InspectListTools inspects a list tools response
 	InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error
-	
+
 	// InspectCallTool inspects a tool call request and response
 	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error
-	
+
 	// IsEnabled checks if inspection is enabled
 	IsEnabled() bool
-	
+
 	// GetName returns the name of the inspection client
 	GetName() string
 }
@@ -27,9 +27,9 @@ type InspectionClient interface {
 
 // LumeusAPI represents the interface for Lumeus backend API operations
 type LumeusAPI interface {
-    // SendInspectionRequest sends a single inspection log to the Lumeus backend
-    SendInspectionRequest(ctx context.Context, log LumeusUserActivityLog) error
-	
+	// SendInspectionRequest sends a single inspection log to the Lumeus backend
+	SendInspectionRequest(ctx context.Context, log LumeusUserActivityLog) error
+
 	// IsHealthy checks if the Lumeus backend is healthy
 	IsHealthy(ctx context.Context) error
 }
@@ -46,14 +46,15 @@ type LumeusUserActivityLog struct {
 	RespPrompt *string `json:"resp_prompt,omitempty"` // Response content (null for Request events)
 
 	// Security context (AI Analysis Fields)
-	FinalAction             string   `json:"final_action"`              // "Monitor" | "deny"
-	FirewallPolicyApplied   bool     `json:"firewall_policy_applied"`   // Guardrail enforcement status
-	AccessTypes             []string `json:"access_types"`              // Operation type classification
-	Detections              []string `json:"detections,omitempty"`      // Security threat indicators
+	FinalAction           string   `json:"final_action"`            // "Monitor" | "deny"
+	FirewallPolicyApplied bool     `json:"firewall_policy_applied"` // Guardrail enforcement status
+	AccessTypes           []string `json:"access_types"`            // Operation type classification
+	Detections            []string `json:"detections,omitempty"`    // Security threat indicators
 
 	// System metadata
-	Host  string `json:"host"`  // System hostname
-	Model string `json:"model"` // Fixed: "gpt4o"
+	Host      string `json:"host"`                 // System hostname
+	Model     string `json:"model"`                // Fixed: "gpt4o"
+	MCPServer string `json:"mcp_server,omitempty"` // MCP Server name
 
 	// Schema-required null fields (Legacy Compatibility)
 	Temperature               *float64      `json:"temperature"`
