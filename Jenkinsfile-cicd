@@ -1,0 +1,492 @@
+pipeline {
+    agent { label 'kubpods-be' }
+    
+    parameters {
+        choice(
+            name: 'BUILD_ENV',
+            choices: ['dev', 'stage', 'prod'],
+            description: 'Environment to build for'
+        )
+    }
+    
+    triggers {
+        // Trigger on push to main branch, but ignore certain files
+        githubPush()
+    }
+    
+    environment {
+        // AWS Configuration
+        AWS_DEFAULT_REGION = 'us-east-1'
+        AWS_CREDENTIALS_ID = 'aws-s3-credentials'
+        
+        // S3 Configuration
+        S3_BUCKET = 'oklpubstore'
+        S3_PREFIX = 'lume-binaries'
+        
+        // Build Configuration
+        BINARY_NAME = 'mcp-gateway'
+        BUILD_ENV = "${params.BUILD_ENV ?: 'dev'}"
+        
+        // Git Configuration
+        GIT_CREDENTIALS_ID = 'GIT_PASSWORD'
+    }
+    
+    options {
+        // Keep builds for 30 days, max 50 builds
+        buildDiscarder(logRotator(daysToKeepStr: '30', numToKeepStr: '50'))
+        
+        // Timeout the build after 60 minutes
+        timeout(time: 60, unit: 'MINUTES')
+        
+        // Add timestamps to console output
+        timestamps()
+        
+        // Skip default checkout
+        skipDefaultCheckout(false)
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', changelog: false, credentialsId: 'jenkins-repo', url: 'https://github.com/okulis-ai/cosmic-mcp-gateway'
+            }
+        }
+        
+        stage('Setup') {
+            steps {
+                script {
+                    // Set git commit for version
+                    env.GIT_COMMIT = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+                    
+                    env.GIT_SHORT = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Building for environment: ${env.BUILD_ENV}"
+                    echo "Git commit: ${env.GIT_COMMIT}"
+                    echo "Git short: ${env.GIT_SHORT}"
+                    echo "Jenkins detected branch: ${env.GIT_BRANCH}"
+                    
+                    // Get current branch information
+                    def currentBranch = sh(
+                        script: 'git branch --show-current',
+                        returnStdout: true
+                    ).trim()
+                    def allBranches = sh(
+                        script: 'git branch -a',
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Current branch: ${currentBranch}"
+                    echo "All branches: ${allBranches}"
+                }
+            }
+        }
+        
+        stage('Check Changed Files') {
+            steps {
+                script {
+                    echo "=== Checking if only version files were changed ==="
+                    
+                    // Get list of changed files in the last commit
+                    def changedFiles = sh(
+                        script: 'git diff --name-only HEAD~1 HEAD',
+                        returnStdout: true
+                    ).trim().split('\n')
+                    
+                    // Files to ignore (version files)
+                    def ignoreFiles = [
+                        'lumeus-gateway-version.txt',
+                        'pre-release.txt', 
+                        'version-gateway.txt'
+                    ]
+                    
+                    // Check if only ignored files were changed
+                    def onlyIgnoredFilesChanged = true
+                    for (file in changedFiles) {
+                        if (file && !ignoreFiles.contains(file)) {
+                            onlyIgnoredFilesChanged = false
+                            break
+                        }
+                    }
+                    
+                    if (onlyIgnoredFilesChanged && changedFiles.length > 0) {
+                        echo "Only version files were changed, skipping build to prevent infinite loop"
+                        currentBuild.result = 'ABORTED'
+                        error "Build aborted: Only version files changed"
+                    } else {
+                        echo "Non-version files changed, proceeding with build"
+                        echo "Changed files: ${changedFiles.join(', ')}"
+                    }
+                }
+            }
+        }
+        
+        stage('Get Version') {
+            steps {
+                script {
+                    echo "=== Getting version for environment: ${env.BUILD_ENV} ==="
+                    
+                    if (env.BUILD_ENV == 'prod') {
+                        // Production: use version-gateway.txt
+                        if (!fileExists('version-gateway.txt')) {
+                            error "ERROR: version-gateway.txt not found for prod environment"
+                        }
+                        env.VERSION = readFile('version-gateway.txt').trim()
+                        env.FULL_VERSION = env.VERSION
+                        echo "Production version: ${env.VERSION}"
+                    } else {
+                        // Dev/Stage: use pre-release.txt + git hash
+                        if (!fileExists('pre-release.txt')) {
+                            error "ERROR: pre-release.txt not found for dev/stage environment"
+                        }
+                        def prerelease = readFile('pre-release.txt').trim()
+                        env.VERSION = "${env.BUILD_ENV}-${prerelease}-${env.GIT_SHORT}"
+                        env.FULL_VERSION = env.VERSION
+                        echo "${env.BUILD_ENV} version: ${env.VERSION}"
+                    }
+                    
+                    echo "Final version: ${env.VERSION}"
+                    echo "Full version: ${env.FULL_VERSION}"
+                }
+            }
+        }
+        
+        stage('Build Multi-Platform') {
+            steps {
+                script {
+                    echo "=== Building binaries for all platforms ==="
+                    
+                    sh '''
+                        # Display build environment
+                        echo "Building for environment: ${BUILD_ENV}"
+                        echo "S3 base path: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/"
+                        
+                        # Set up Go environment and PATH
+                        echo "=== Setting up Go environment ==="
+                        export GOPATH=$(go env GOPATH)
+                        export GOBIN=$GOPATH/bin
+                        export PATH=$PATH:$GOBIN
+                        
+                        echo "GOPATH: $GOPATH"
+                        echo "GOBIN: $GOBIN"
+                        echo "PATH: $PATH"
+                        
+                        # Ensure Go bin directory exists
+                        mkdir -p $GOBIN
+                        
+                        # Check if required tools are already available
+                        echo "=== Checking for required build tools ==="
+                        if command -v go > /dev/null; then
+                            echo "Go is available: $(go version)"
+                        else
+                            echo "Go is not available"
+                        fi
+                        
+                        if command -v make > /dev/null; then
+                            echo "Make is available: $(make --version | head -1)"
+                        else
+                            echo "Make is not available"
+                        fi
+                        
+                        if command -v gcc > /dev/null; then
+                            echo "GCC is available: $(gcc --version | head -1)"
+                        else
+                            echo "GCC is not available"
+                        fi
+                        
+                        # Install mockery if not available
+                        if ! command -v mockery > /dev/null; then
+                            echo "Installing mockery..."
+                            go install github.com/vektra/mockery/v2@latest
+                            echo "Mockery installed to: $GOBIN"
+                        else
+                            echo "Mockery is already available: $(which mockery)"
+                        fi
+                        
+                        # Verify mockery is accessible
+                        if command -v mockery > /dev/null; then
+                            echo "Mockery verification: $(mockery --version)"
+                        else
+                            echo "WARNING: Mockery still not found in PATH"
+                            echo "Trying direct path: $GOBIN/mockery"
+                            if [ -f "$GOBIN/mockery" ]; then
+                                echo "Mockery found at $GOBIN/mockery"
+                                export PATH=$GOBIN:$PATH
+                            else
+                                echo "ERROR: Mockery not found anywhere"
+                            fi
+                        fi
+                        
+                        # Install system dependencies for Linux builds
+                        if command -v apt-get > /dev/null; then
+                            echo "Installing system dependencies..."
+                            
+                            # Update package lists with proper error handling
+                            set +e  # Don't exit on error
+                            sudo apt-get update
+                            APT_UPDATE_EXIT_CODE=$?
+                            set -e  # Re-enable exit on error
+                            
+                            if [ $APT_UPDATE_EXIT_CODE -ne 0 ]; then
+                                echo "APT update failed (exit code: $APT_UPDATE_EXIT_CODE), continuing with cached packages"
+                            else
+                                echo "APT update completed successfully"
+                            fi
+                            
+                            # Install required packages with proper error handling
+                            set +e  # Don't exit on error
+                            sudo apt-get install -y binutils gcc libc6-dev file
+                            APT_INSTALL_EXIT_CODE=$?
+                            set -e  # Re-enable exit on error
+                            
+                            if [ $APT_INSTALL_EXIT_CODE -ne 0 ]; then
+                                echo "Bulk package installation failed (exit code: $APT_INSTALL_EXIT_CODE), trying individual packages..."
+                                
+                                # Try installing packages individually
+                                for package in binutils gcc libc6-dev file; do
+                                    set +e
+                                    sudo apt-get install -y $package
+                                    PACKAGE_EXIT_CODE=$?
+                                    set -e
+                                    
+                                    if [ $PACKAGE_EXIT_CODE -eq 0 ]; then
+                                        echo "Successfully installed $package"
+                                    else
+                                        echo "Failed to install $package (exit code: $PACKAGE_EXIT_CODE)"
+                                    fi
+                                done
+                            else
+                                echo "All packages installed successfully"
+                            fi
+                            
+                            # Verify file command installation
+                            if command -v file > /dev/null; then
+                                echo "File command verification: $(file --version)"
+                            else
+                                echo "WARNING: File command still not available after installation attempt"
+                            fi
+                        fi
+                        
+                        # Build all platforms using make
+                        echo "=== Building all platforms ==="
+                        make build-all
+                        
+                        # Verify all binaries were created
+                        echo "=== Verifying all binaries ==="
+                        find build/ -name "${BINARY_NAME}*" -type f -exec ls -lh {} \\;
+                        
+                        # Display architecture info for each binary
+                        echo "=== Architecture verification ==="
+                        for binary in build/*/${BINARY_NAME}*; do
+                            if [ -f "$binary" ]; then
+                                echo "Binary: $binary"
+                                if command -v file > /dev/null; then
+                                    file "$binary"
+                                else
+                                    echo "File command not available, skipping architecture check"
+                                    ls -lh "$binary"
+                                fi
+                                echo "---"
+                            fi
+                        done
+                    '''
+                }
+            }
+            post {
+                always {
+                    // Archive all binaries
+                    archiveArtifacts artifacts: "build/**/*", allowEmptyArchive: true
+                }
+            }
+        }
+        
+        stage('Upload to S3') {
+            steps {
+                script {
+                    echo "=== Uploading binaries to S3 ==="
+                    
+                    withAWS(credentials: "${AWS_CREDENTIALS_ID}", region: "${AWS_DEFAULT_REGION}") {
+                        sh '''
+                            # Create version file
+                            printf "%s" "${FULL_VERSION}" > lumeus-gateway-version.txt
+                            
+                            echo "=== Uploading binaries to S3 ==="
+                            
+                            # Upload macOS ARM64 binary
+                            if [ -f "build/darwin-arm64/${BINARY_NAME}" ]; then
+                                aws s3 cp "build/darwin-arm64/${BINARY_NAME}" "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/darwin/arm64/lumeus-gateway-darwin-arm64-${VERSION}"
+                                echo "Published macOS ARM64 binary: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/darwin/arm64/lumeus-gateway-darwin-arm64-${VERSION}"
+                            fi
+                            
+                            # Upload macOS AMD64 binary
+                            if [ -f "build/darwin-amd64/${BINARY_NAME}" ]; then
+                                aws s3 cp "build/darwin-amd64/${BINARY_NAME}" "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/darwin/amd64/lumeus-gateway-darwin-amd64-${VERSION}"
+                                echo "Published macOS AMD64 binary: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/darwin/amd64/lumeus-gateway-darwin-amd64-${VERSION}"
+                            fi
+                            
+                            # Upload Linux ARM64 binary
+                            if [ -f "build/linux-arm64/${BINARY_NAME}" ]; then
+                                aws s3 cp "build/linux-arm64/${BINARY_NAME}" "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/linux/arm64/lumeus-gateway-linux-arm64-${VERSION}"
+                                echo "Published Linux ARM64 binary: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/linux/arm64/lumeus-gateway-linux-arm64-${VERSION}"
+                            fi
+                            
+                            # Upload Linux AMD64 binary
+                            if [ -f "build/linux-amd64/${BINARY_NAME}" ]; then
+                                aws s3 cp "build/linux-amd64/${BINARY_NAME}" "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/linux/amd64/lumeus-gateway-linux-amd64-${VERSION}"
+                                echo "Published Linux AMD64 binary: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/linux/amd64/lumeus-gateway-linux-amd64-${VERSION}"
+                            fi
+                            
+                            # Upload Windows AMD64 binary
+                            if [ -f "build/windows-amd64/${BINARY_NAME}.exe" ]; then
+                                aws s3 cp "build/windows-amd64/${BINARY_NAME}.exe" "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/windows/amd64/lumeus-gateway-windows-amd64-${VERSION}.exe"
+                                echo "Published Windows AMD64 binary: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/windows/amd64/lumeus-gateway-windows-amd64-${VERSION}.exe"
+                            fi
+                            
+                            # Upload version file
+                            aws s3 cp lumeus-gateway-version.txt "s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/lumeus-gateway-version.txt" --acl public-read
+                            echo "Published version file: s3://${S3_BUCKET}/${S3_PREFIX}/${BUILD_ENV}/lumeus-gateway-version.txt"
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Increment Version') {
+            steps {
+                script {
+                    // Check if we're on the correct branch
+                    def currentBranch = sh(
+                        script: 'git branch --show-current',
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Current branch: ${currentBranch}"
+                    
+                    if (currentBranch.contains('main')) {
+                        echo "=== All builds completed successfully, incrementing version for ${env.BUILD_ENV} ==="
+                        
+                        withCredentials([string(credentialsId: "${env.GIT_CREDENTIALS_ID}", variable: 'GIT_PASSWORD')]) {
+                            sh '''
+                                # Make increment script executable
+                                chmod +x increment-version.sh
+                                
+                                # Run increment script
+                                ./increment-version.sh
+                            '''
+                        }
+                    } else {
+                        echo "Skipping version increment - not on main branch (current: ${currentBranch})"
+                    }
+                }
+            }
+        }
+        
+        
+        stage('Update Application Repository') {
+            steps {
+                script {
+                    // Check if we're on the correct branch
+                    def currentBranch = sh(
+                        script: 'git branch --show-current',
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Current branch: ${currentBranch}"
+                    
+                    if (currentBranch.contains('main')) {
+                        echo "=== Updating lumeus-application repository with version file ==="
+                        
+                        withCredentials([string(credentialsId: "${env.GIT_CREDENTIALS_ID}", variable: 'GIT_PASSWORD')]) {
+                            sh '''
+                                # Configure git
+                                git config --global user.email "saurabh@okulis.ai"
+                                git config --global user.name "saurabh"
+                                
+                                # Clone the lumeus-application repository
+                                git clone https://${GIT_PASSWORD}@github.com/okulis-ai/lumeus-application.git
+                                cd lumeus-application 
+                                
+                                # Remove existing lumeus-gateway-version.txt if it exists
+                                rm -rf lumeus-gateway-version.txt || echo "File not found"
+                                
+                                # Create new lumeus-gateway-version.txt with the current version
+                                printf "%s" "${FULL_VERSION}" > lumeus-gateway-version.txt
+                                
+                                # Add, commit, and push the changes
+                                git add lumeus-gateway-version.txt
+                                git commit -m "Update lumeus-gateway-version.txt to ${FULL_VERSION}" || echo "No changes to commit"
+                                git push origin main
+                                
+                                echo "SUCCESS: Updated lumeus-application repository with version ${FULL_VERSION}"
+                            '''
+                        }
+                    } else {
+                        echo "Skipping lumeus-application update - not on main branch (current: ${currentBranch})"
+                    }
+                }
+            }
+        }
+    }
+    
+    post {
+        always {
+            script {
+                echo "Pipeline completed for version: ${env.FULL_VERSION}"
+                
+                // Archive all build artifacts
+                archiveArtifacts artifacts: 'build/**/*', allowEmptyArchive: true
+                archiveArtifacts artifacts: 'lumeus-gateway-version.txt', allowEmptyArchive: true
+                
+                // Clean up workspace but keep artifacts
+                sh '''
+                    # Clean up build directory but keep artifacts
+                    rm -rf build/
+                    rm -rf vendor/
+                '''
+            }
+        }
+        
+        success {
+            script {
+                def branchName = env.GIT_BRANCH ?: 'unknown'
+                def isTestBranch = branchName == 'main'
+                
+                if (isTestBranch) {
+                    echo "TEST BRANCH BUILD SUCCESSFUL: ${env.FULL_VERSION}"
+                    echo "Artifacts available in S3 and ready for deployment"
+                    echo "S3 Location: s3://${env.S3_BUCKET}/${env.S3_PREFIX}/${env.BUILD_ENV}/"
+                } else {
+                    echo "FEATURE BRANCH BUILD SUCCESSFUL: ${env.FULL_VERSION}"
+                    echo "Branch ${branchName} is ready for PR creation"
+                }
+            }
+        }
+        
+        failure {
+            script {
+                def branchName = env.GIT_BRANCH ?: 'unknown'
+                def isTestBranch = branchName == 'main'
+                
+                if (isTestBranch) {
+                    echo "TEST BRANCH BUILD FAILED: ${env.FULL_VERSION}"
+                    echo "TEST BRANCH BUILD FAILED - Check the build logs"
+                } else {
+                    echo "FEATURE BRANCH BUILD FAILED: ${env.FULL_VERSION}"
+                    echo "Fix issues before creating PR"
+                }
+                
+                echo "Common failure causes:"
+                echo "   - Build compilation errors"
+                echo "   - Missing dependencies"
+                echo "   - S3 upload failures"
+                echo "   - Version increment failures"
+            }
+        }
+    }
+}
+
