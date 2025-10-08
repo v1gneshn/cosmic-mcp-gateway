@@ -382,6 +382,10 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 
 		// Send response log
 		if err := c.sendInspectionRequest(ctx, respLog); err != nil {
+			if err == ErrInspectionBlocked {
+				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
+				return err
+			}
 			logger.Warn(ctx, "Tool call response inspection error for %s/%s: %v", serverName, toolName, err)
 		}
 	}
