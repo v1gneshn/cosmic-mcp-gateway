@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/okulis/cosmic-mcp-gateway/pkg/client"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/config"
@@ -21,20 +22,31 @@ var (
 )
 
 func main() {
+
 	var (
-		configFile     = flag.String("config", "mcp.json", "Path to MCP configuration file")
-		mcpJsonPath    = flag.String("mcp-json-path", "", "Path to MCP JSON configuration file (for gateway mode)")
-		gatewayName    = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in mcp.json")
-		showVersion    = flag.Bool("version", false, "Show version information")
-		debug          = flag.Bool("debug", false, "Enable debug logging")
-		logFile        = flag.String("log-file", "logs/mcp-gateway.log", "Path to log file")
-		noConsole      = flag.Bool("no-console", false, "Disable console logging")
-		listOnly       = flag.Bool("list-only", false, "Only list tools and exit (client mode)")
+		configFile  = flag.String("config", "mcp.json", "Path to MCP configuration file")
+		mcpJsonPath = flag.String("mcp-json-path", "", "Path to MCP JSON configuration file (for gateway mode)")
+		gatewayName = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in mcp.json")
+		showVersion = flag.Bool("version", false, "Show version information")
+		debug       = flag.Bool("debug", false, "Enable debug logging")
+		logFile     = flag.String("log-file", "", "Path to log file")
+		noConsole   = flag.Bool("no-console", false, "Disable console logging")
+		listOnly    = flag.Bool("list-only", false, "Only list tools and exit (client mode)")
 	)
 	flag.Parse()
 
+	// If log file is not set, use the default log file.
+	if *logFile == "" {
+		homeDir, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to get user home directory to set default log path: %v\n", err)
+		} else if homeDir != "" {
+			*logFile = filepath.Join(homeDir, ".lumeus", "mcp-gateway.log")
+		}
+	}
+
 	if *showVersion {
-		fmt.Printf("MCP Gateway\nVersion: %s\nCommit: %s\nBuild Date: %s\nEnvironment: %s\n", 
+		fmt.Printf("MCP Gateway\nVersion: %s\nCommit: %s\nBuild Date: %s\nEnvironment: %s\n",
 			Version, Commit, BuildDate, BuildEnv)
 		os.Exit(0)
 	}
@@ -44,13 +56,13 @@ func main() {
 
 	// Initialize logger
 	logConfig := logger.DefaultConfig()
-	
+
 	// Check for debug flag or DEBUG environment variable
 	debugEnabled := *debug || os.Getenv("DEBUG") == "true" || os.Getenv("DEBUG") == "1"
 	logConfig.DebugLevel = debugEnabled
 	logConfig.LogFile = *logFile
 	logConfig.ConsoleLog = !*noConsole
-	
+
 	if err := logger.Initialize(logConfig); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to initialize logger: %v\n", err)
 		os.Exit(1)
@@ -66,7 +78,7 @@ func main() {
 	// Log version information at startup
 	logger.Info(ctx, "Starting MCP Gateway - Version: %s, Commit: %s, Build Date: %s, Environment: %s",
 		Version, Commit, BuildDate, BuildEnv)
-	
+
 	// Log debug status
 	if debugEnabled {
 		logger.Debug(ctx, "Debug logging enabled via %s", func() string {
@@ -75,7 +87,7 @@ func main() {
 			}
 			return "DEBUG environment variable"
 		}())
-		logger.Debug(ctx, "Log configuration: LogFile=%s, ConsoleLog=%t, DebugLevel=%t", 
+		logger.Debug(ctx, "Log configuration: LogFile=%s, ConsoleLog=%t, DebugLevel=%t",
 			logConfig.LogFile, logConfig.ConsoleLog, logConfig.DebugLevel)
 	}
 
@@ -134,7 +146,7 @@ func runClientMode(ctx context.Context, cfg *config.MCPConfig) error {
 	for gatewayName, gatewayConfig := range cfg.Servers {
 		if len(gatewayConfig.Servers) > 0 {
 			logger.Info(ctx, "Processing gateway: %s with %d servers", gatewayName, len(gatewayConfig.Servers))
-			
+
 			for serverName, serverConfig := range gatewayConfig.Servers {
 				if err := connectAndListTools(ctx, serverName, serverConfig); err != nil {
 					logger.Error(ctx, "Error with server %s: %v", serverName, err)
@@ -182,7 +194,7 @@ func connectAndListTools(ctx context.Context, serverName string, serverConfig co
 			fmt.Printf(": %s", tool.Description)
 		}
 		fmt.Println()
-		
+
 		logger.Debug(ctx, "Tool: %s/%s - %s", serverName, tool.Name, tool.Description)
 	}
 
