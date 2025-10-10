@@ -114,9 +114,9 @@ echo "Getting current file SHA for $FILE_PATH..."
 CURRENT_SHA_RESPONSE=$(curl -s -H "Authorization: Bearer $GIT_PASSWORD" \
     "https://api.github.com/repos/okulis-ai/cosmic-mcp-gateway/contents/$FILE_PATH?ref=main")
 
-CURRENT_SHA=$(echo "$CURRENT_SHA_RESPONSE" | grep '"sha"' | cut -d'"' -f4)
+CURRENT_SHA=$(echo "$CURRENT_SHA_RESPONSE" | jq -r '.sha')
 
-if [ -z "$CURRENT_SHA" ]; then
+if [ -z "$CURRENT_SHA" ] || [ "$CURRENT_SHA" = "null" ]; then
     echo "ERROR: Could not get current file SHA for $FILE_PATH"
     echo "Response: $CURRENT_SHA_RESPONSE"
     exit 1
@@ -146,8 +146,8 @@ API_RESPONSE=$(curl -s -X PUT \
     "https://api.github.com/repos/okulis-ai/cosmic-mcp-gateway/contents/$FILE_PATH")
 
 # Check if the API call was successful
-if echo "$API_RESPONSE" | grep -q '"sha"'; then
-    NEW_SHA=$(echo "$API_RESPONSE" | grep '"sha"' | head -1 | cut -d'"' -f4)
+NEW_SHA=$(echo "$API_RESPONSE" | jq -r '.content.sha')
+if [ -n "$NEW_SHA" ] && [ "$NEW_SHA" != "null" ]; then
     echo "SUCCESS: File $FILE_PATH updated via GitHub API!"
     echo "New commit SHA: $NEW_SHA"
 else

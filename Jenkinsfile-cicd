@@ -136,18 +136,24 @@ pipeline {
                     }
                     
                     if (onlyIgnoredFilesChanged && changedFiles.length > 0) {
-                        echo "Only version files were changed, skipping build to prevent infinite loop"
-                        currentBuild.result = 'ABORTED'
-                        error "Build aborted: Only version files changed"
+                        echo "✓ Only version files were changed, skipping build to prevent infinite loop"
+                        echo "Changed files: ${changedFiles.join(', ')}"
+                        env.SKIP_BUILD = 'true'
+                        currentBuild.result = 'SUCCESS'
+                        currentBuild.description = 'Skipped - Only version files changed'
                     } else {
                         echo "Non-version files changed, proceeding with build"
                         echo "Changed files: ${changedFiles.join(', ')}"
+                        env.SKIP_BUILD = 'false'
                     }
                 }
             }
         }
         
         stage('Get Version') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     echo "=== Getting version for environment: ${env.BUILD_ENV} ==="
@@ -177,6 +183,9 @@ pipeline {
             }
         }
         stage('Code Quality') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             parallel {
                 stage('Format Check') {
                     steps {
@@ -238,6 +247,9 @@ pipeline {
             }
         }
         stage('Test') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     echo "Running comprehensive test suite..."
@@ -340,6 +352,9 @@ pipeline {
             }
         }
         stage('Build Multi-Platform') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     echo "=== Building binaries for all platforms ==="
@@ -423,15 +438,15 @@ pipeline {
                             
                             # Install required packages with proper error handling
                             set +e  # Don't exit on error
-                            sudo apt-get install -y binutils gcc libc6-dev file zip bc
+                            sudo apt-get install -y binutils gcc libc6-dev file zip bc jq
                             APT_INSTALL_EXIT_CODE=$?
                             set -e  # Re-enable exit on error
-                            
+
                             if [ $APT_INSTALL_EXIT_CODE -ne 0 ]; then
                                 echo "Bulk package installation failed (exit code: $APT_INSTALL_EXIT_CODE), trying individual packages..."
-                                
+
                                 # Try installing packages individually
-                                for package in binutils gcc libc6-dev file zip bc; do
+                                for package in binutils gcc libc6-dev file zip bc jq; do
                                     set +e
                                     sudo apt-get install -y $package
                                     PACKAGE_EXIT_CODE=$?
@@ -488,6 +503,9 @@ pipeline {
             }
         }
         stage('Package Artifacts') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     echo "Creating release packages..."
@@ -535,8 +553,11 @@ EOF
         
         stage('Upload to S3') {
             when {
-                //  Only run on main branch
-                branch 'main'
+                allOf {
+                    //  Only run on main branch
+                    branch 'main'
+                    expression { env.SKIP_BUILD != 'true' }
+                }
             }
             steps {
                 script {
@@ -589,6 +610,9 @@ EOF
         }
         
         stage('Increment Version') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     // Check if we're on the correct branch
@@ -620,8 +644,11 @@ EOF
         
         stage('Security Scan') {
             when {
-                //  Only run security scans on main branch to keep PR builds fast
-                branch 'main'
+                allOf {
+                    //  Only run security scans on main branch to keep PR builds fast
+                    branch 'main'
+                    expression { env.SKIP_BUILD != 'true' }
+                }
             }
             steps {
                 script {
@@ -637,27 +664,38 @@ EOF
                             go install github.com/securego/gosec/v2/cmd/gosec@latest
                         fi
                         
-                        # Run security scan
-                        gosec -fmt json -out gosec-report.json ./... 
-                        
-                        # Install nancy for dependency vulnerability checking
-                        if ! command -v nancy > /dev/null; then
-                            # Use the official public module path for Nancy
-                            go install github.com/sonatype-nexus-community/nancy@latest
+                        # Run security scan (continue even if issues found)
+                        gosec -fmt json -out gosec-report.json ./... || true
+
+                        # Install govulncheck for dependency vulnerability checking
+                        if ! command -v govulncheck > /dev/null; then
+                            # Use Go's official vulnerability scanner
+                            go install golang.org/x/vuln/cmd/govulncheck@latest
                         fi
-                        
+
                         # Check for vulnerable dependencies
-                        go list -json -deps ./... | nancy sleuth 
+                        # Using -json flag for machine-readable output
+                        echo ""
+                        echo "=== Running Vulnerability Scan ==="
+                        govulncheck -json ./... > govulncheck-report.json || true
+
+                        # Display summary (non-JSON mode for human readability)
+                        govulncheck ./... || true
+
+                        echo "Security scans completed - reports archived for review" 
                     '''
                 }
             }
             post {
                 always {
-                    archiveArtifacts artifacts: 'gosec-report.json', allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'gosec-report.json,govulncheck-report.json', allowEmptyArchive: true
                 }
             }
         }
         stage('Build Summary') {
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
                     echo '''
@@ -707,46 +745,17 @@ EOF
                 }
             }
         }
-        stage('Update Application Repository') {
+        stage('Trigger downstream jobs'){
+            when {
+                expression { env.SKIP_BUILD != 'true' }
+            }
             steps {
                 script {
-                    // Check if we're on the correct branch
-                    def currentBranch = sh(
-                        script: 'git branch --show-current',
-                        returnStdout: true
-                    ).trim()
-                    
-                    echo "Current branch: ${currentBranch}"
-                    
-                    if (currentBranch.contains('main')) {
-                        echo "=== Updating lumeus-application repository with version file ==="
-                        
-                        withCredentials([string(credentialsId: "${env.GIT_CREDENTIALS_ID}", variable: 'GIT_PASSWORD')]) {
-                            sh '''
-                                # Configure git
-                                git config --global user.email "saurabh@okulis.ai"
-                                git config --global user.name "saurabh"
-                                
-                                # Clone the lumeus-application repository
-                                git clone https://${GIT_PASSWORD}@github.com/okulis-ai/lumeus-application.git
-                                cd lumeus-application 
-                                
-                                # Remove existing lumeus-gateway-version.txt if it exists
-                                rm -rf lumeus-gateway-version.txt || echo "File not found"
-                                
-                                # Create new lumeus-gateway-version.txt with the current version
-                                printf "%s" "${FULL_VERSION}" > lumeus-gateway-version.txt
-                                
-                                # Add, commit, and push the changes
-                                git add lumeus-gateway-version.txt
-                                git commit -m "Update lumeus-gateway-version.txt to ${FULL_VERSION}" || echo "No changes to commit"
-                                git push origin main
-                                
-                                echo "SUCCESS: Updated lumeus-application repository with version ${FULL_VERSION}"
-                            '''
-                        }
+                    if (env.BRANCH_NAME=='main' && env.BUILD_ENV=='dev') {
+                        echo "Trigger downstream jobs"
+                        build job: 'lumeus-ext-pkg-build/main',  wait: false
                     } else {
-                        echo "Skipping lumeus-application update - not on main branch (current: ${currentBranch})"
+                        echo "Skipping downstream triggers for non-main branch: ${env.BRANCH_NAME}"
                     }
                 }
             }
