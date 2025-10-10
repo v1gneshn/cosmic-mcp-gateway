@@ -534,13 +534,12 @@ EOF
         }
         
         stage('Upload to S3') {
+            when {
+                //  Only run on main branch
+                branch 'main'
+            }
             steps {
                 script {
-                    when {
-                        //  Only run security scans on main branch to keep PR builds fast
-                        branch 'main'
-                    }
-
                     echo "=== Uploading binaries to S3 ==="
 
                     withAWS(credentials: "${AWS_CREDENTIALS_ID}", region: "${AWS_DEFAULT_REGION}") {
