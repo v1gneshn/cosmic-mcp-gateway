@@ -9,26 +9,25 @@ pipeline {
         )
     }
     
-    triggers {
-        // Trigger on push to main branch, but ignore certain files
-        githubPush()
-    }
-    
     environment {
         // AWS Configuration
         AWS_DEFAULT_REGION = 'us-east-1'
         AWS_CREDENTIALS_ID = 'aws-s3-credentials'
-        
+
         // S3 Configuration
         S3_BUCKET = 'oklpubstore'
         S3_PREFIX = 'lume-binaries'
-        
+
         // Build Configuration
         BINARY_NAME = 'mcp-gateway'
         BUILD_ENV = "${params.BUILD_ENV ?: 'dev'}"
-        
+
+        // Build directories
+        ARTIFACTS_DIR = 'artifacts'
+
         // Git Configuration
         GIT_CREDENTIALS_ID = 'GIT_PASSWORD'
+        // BRANCH_NAME ="main"
     }
     
     options {
@@ -86,10 +85,32 @@ pipeline {
                 }
             }
         }
-        
-        stage('Check Changed Files') {
+        stage('Install Dependencies and check changed files') {
             steps {
                 script {
+                    echo "Setting up Go environment..."
+                    sh '''
+                        go version
+                        go env
+
+                        # Set up Go bin path
+                        export GOPATH=$(go env GOPATH)
+                        export PATH=$PATH:$GOPATH/bin:$HOME/go/bin
+
+                        # Initialize module and download dependencies
+                        make check-mod
+
+                        # Verify dependencies
+                        go mod verify
+
+                        # Install any additional tools needed for CI
+                        go install golang.org/x/tools/cmd/goimports@latest
+                        go install honnef.co/go/tools/cmd/staticcheck@latest
+
+                        # Verify tools are accessible
+                        which goimports || echo "goimports installed at: $GOPATH/bin/goimports"
+                        which staticcheck || echo "staticcheck installed at: $GOPATH/bin/staticcheck"
+                    '''
                     echo "=== Checking if only version files were changed ==="
                     
                     // Get list of changed files in the last commit
@@ -155,7 +176,169 @@ pipeline {
                 }
             }
         }
-        
+        stage('Code Quality') {
+            parallel {
+                stage('Format Check') {
+                    steps {
+                        script {
+                            echo "Checking code formatting..."
+                            sh '''
+                                # Set up Go bin path
+                                export GOPATH=$(go env GOPATH)
+                                export PATH=$PATH:$GOPATH/bin:$HOME/go/bin
+
+                                # Check if code is properly formatted
+                                unformatted=$(gofmt -l .)
+                                if [ -n "$unformatted" ]; then
+                                    echo "The following files need formatting:"
+                                    echo "$unformatted"
+                                    exit 1
+                                fi
+                                
+                                # Check imports
+                                unformatted_imports=$(goimports -l .)
+                                if [ -n "$unformatted_imports" ]; then
+                                    echo "The following files have incorrect imports:"
+                                    echo "$unformatted_imports"
+                                    exit 1
+                                fi
+                            '''
+                        }
+                    }
+                }
+                
+                stage('Vet') {
+                    steps {
+                        script {
+                            echo "Running go vet..."
+                            sh 'make vet'
+                        }
+                    }
+                }
+                
+                stage('Static Analysis') {
+                    steps {
+                        script {
+                            echo "Running static analysis..."
+                            sh '''
+                                # Set up Go bin path
+                                export GOPATH=$(go env GOPATH)
+                                export PATH=$PATH:$GOPATH/bin:$HOME/go/bin
+
+                                # Run staticcheck if available
+                                if command -v staticcheck > /dev/null; then
+                                    staticcheck ./...
+                                else
+                                    echo "staticcheck not available, skipping"
+                                fi
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+        stage('Test') {
+            steps {
+                script {
+                    echo "Running comprehensive test suite..."
+                    sh '''
+                        echo "=================================================="
+                        echo "           STARTING TEST EXECUTION               "
+                        echo "=================================================="
+                        
+                        # Run all tests with coverage (make tests already includes coverage reporting)
+                        make tests
+                        
+                        echo ""
+                        echo "=================================================="
+                        echo "           POST-TEST ANALYSIS                    "
+                        echo "=================================================="
+                        
+                        # Generate additional test report for Jenkins
+                        echo "Generating JSON test report for Jenkins..."
+                        go test -v -json ./... > test-report.json || true
+                        
+                        # Process coverage results
+                        if [ -f coverage.out ]; then
+                            echo ""
+                            echo "=== DETAILED COVERAGE ANALYSIS ==="
+                            
+                            # Generate detailed coverage summary
+                            go tool cover -func=coverage.out > coverage-summary.txt
+                            
+                            # Display full coverage report with highlighting
+                            echo ""
+                            echo "📊 COVERAGE BY PACKAGE:"
+                            echo "========================"
+                            go tool cover -func=coverage.out | head -n -1 | while IFS= read -r line; do
+                                if echo "$line" | grep -q "\\.go:"; then
+                                    # File level coverage
+                                    echo "   $line"
+                                else
+                                    # Package level coverage
+                                    echo "📦 $line"
+                                fi
+                            done
+                            
+                            echo ""
+                            echo "🎯 OVERALL COVERAGE SUMMARY:"
+                            echo "============================="
+                            
+                            # Extract and display total coverage with better formatting
+                            COVERAGE_LINE=$(go tool cover -func=coverage.out | grep total)
+                            COVERAGE=$(echo "$COVERAGE_LINE" | awk '{print $3}' | sed 's/%//')
+                            echo "   Total Coverage: $COVERAGE%"
+                            echo "   Coverage Status: $COVERAGE_LINE"
+                            
+                            # Coverage threshold check with clear messaging
+                            THRESHOLD=40
+                            echo ""
+                            echo "🔍 COVERAGE THRESHOLD CHECK:"
+                            echo "=============================="
+                            echo "   Required Minimum: ${THRESHOLD}%"
+                            echo "   Actual Coverage:  ${COVERAGE}%"
+                            
+                            if (( $(echo "$COVERAGE < $THRESHOLD" | bc -l) )); then
+                                echo "   Status: ❌ FAILED - Coverage below threshold!"
+                                echo ""
+                                echo "⚠️  WARNING: Coverage $COVERAGE% is below the required threshold of $THRESHOLD%"
+                                echo "    Please add more tests to improve coverage before merging."
+                                exit 1
+                            else
+                                echo "   Status: ✅ PASSED - Coverage meets requirements!"
+                            fi
+                            
+                            # Generate coverage badge info
+                            echo ""
+                            echo "📈 COVERAGE METRICS FOR REPORTING:"
+                            echo "=================================="
+                            echo "COVERAGE_PERCENTAGE=${COVERAGE}" > coverage-metrics.txt
+                            echo "COVERAGE_STATUS=PASS" >> coverage-metrics.txt
+                            echo "THRESHOLD=${THRESHOLD}" >> coverage-metrics.txt
+                            echo "BUILD_NUMBER=${BUILD_NUMBER}" >> coverage-metrics.txt
+                            
+                        else
+                            echo "⚠️  No coverage.out file found - coverage analysis skipped"
+                            echo "COVERAGE_STATUS=SKIP" > coverage-metrics.txt
+                        fi
+                        
+                        echo ""
+                        echo "=================================================="
+                        echo "           TEST EXECUTION COMPLETED              "
+                        echo "=================================================="
+                    '''
+                }
+            }
+            post {
+                always {
+                    // Archive test results and coverage reports
+                    archiveArtifacts artifacts: 'test-report.json,coverage.out,coverage.html,coverage-summary.txt,coverage-metrics.txt', allowEmptyArchive: true
+                    
+                    // Publish test results if using XML format
+                    // publishTestResults testResultsPattern: 'test-results.xml'
+                }
+            }
+        }
         stage('Build Multi-Platform') {
             steps {
                 script {
@@ -240,7 +423,7 @@ pipeline {
                             
                             # Install required packages with proper error handling
                             set +e  # Don't exit on error
-                            sudo apt-get install -y binutils gcc libc6-dev file
+                            sudo apt-get install -y binutils gcc libc6-dev file zip
                             APT_INSTALL_EXIT_CODE=$?
                             set -e  # Re-enable exit on error
                             
@@ -248,7 +431,7 @@ pipeline {
                                 echo "Bulk package installation failed (exit code: $APT_INSTALL_EXIT_CODE), trying individual packages..."
                                 
                                 # Try installing packages individually
-                                for package in binutils gcc libc6-dev file; do
+                                for package in binutils gcc libc6-dev file zip; do
                                     set +e
                                     sudo apt-get install -y $package
                                     PACKAGE_EXIT_CODE=$?
@@ -304,12 +487,62 @@ pipeline {
                 }
             }
         }
+        stage('Package Artifacts') {
+            steps {
+                script {
+                    echo "Creating release packages..."
+                    sh '''
+                        # Create release archives using make target
+                        make release
+                        
+                        # Create artifacts directory structure
+                        mkdir -p ${ARTIFACTS_DIR}/lume-binaries
+
+                        # Copy all release artifacts to artifacts directory
+                        cp -r build/releases/* ${ARTIFACTS_DIR}/
+
+                        # Copy individual binaries with version suffix
+                        cp build/darwin-amd64/${BINARY_NAME} ${ARTIFACTS_DIR}/lume-binaries/${BINARY_NAME}-darwin-amd64-${VERSION}
+                        cp build/darwin-arm64/${BINARY_NAME} ${ARTIFACTS_DIR}/lume-binaries/${BINARY_NAME}-darwin-arm64-${VERSION}
+                        cp build/linux-amd64/${BINARY_NAME} ${ARTIFACTS_DIR}/lume-binaries/${BINARY_NAME}-linux-amd64-${VERSION}
+                        cp build/linux-arm64/${BINARY_NAME} ${ARTIFACTS_DIR}/lume-binaries/${BINARY_NAME}-linux-arm64-${VERSION}
+                        cp build/windows-amd64/${BINARY_NAME}.exe ${ARTIFACTS_DIR}/lume-binaries/${BINARY_NAME}-windows-amd64-${VERSION}.exe
+
+                        # Create checksums
+                        cd ${ARTIFACTS_DIR}
+                        find . -type f \\( -name "*.tar.gz" -o -name "*.zip" \\) -exec sha256sum {} \\; > checksums.txt
+                        find lume-binaries/ -type f -exec sha256sum {} \\; >> checksums.txt
+                        
+                        # Create build info file
+                        cat > build-info.json << EOF
+{
+    "version": "${VERSION}",
+    "commit": "${GIT_COMMIT}",
+    "branch": "${GIT_BRANCH}",
+    "buildDate": "$(date -u '+%Y-%m-%d %H:%M:%S')",
+    "buildEnv": "${BUILD_ENV}",
+    "buildNumber": "${BUILD_NUMBER}",
+    "jenkinsUrl": "${BUILD_URL}"
+}
+EOF
+                        
+                        echo "Artifacts created:"
+                        find . -type f | sort
+                    '''
+                }
+            }
+        }
         
         stage('Upload to S3') {
             steps {
                 script {
+                    when {
+                        //  Only run security scans on main branch to keep PR builds fast
+                        branch 'main'
+                    }
+
                     echo "=== Uploading binaries to S3 ==="
-                    
+
                     withAWS(credentials: "${AWS_CREDENTIALS_ID}", region: "${AWS_DEFAULT_REGION}") {
                         sh '''
                             # Create version file
@@ -386,7 +619,95 @@ pipeline {
             }
         }
         
-        
+        stage('Security Scan') {
+            when {
+                //  Only run security scans on main branch to keep PR builds fast
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "Running security scans..."
+                    sh '''
+                        # Ensure Go bin path is available for installed tools
+                        export GOPATH=$(go env GOPATH)
+                        export PATH=$PATH:$GOPATH/bin:$HOME/go/bin
+
+                        # Install gosec if not available
+                        if ! command -v gosec > /dev/null; then
+                            # Use the public gosec module (securego) to avoid private repo prompts
+                            go install github.com/securego/gosec/v2/cmd/gosec@latest
+                        fi
+                        
+                        # Run security scan
+                        gosec -fmt json -out gosec-report.json ./... 
+                        
+                        # Install nancy for dependency vulnerability checking
+                        if ! command -v nancy > /dev/null; then
+                            # Use the official public module path for Nancy
+                            go install github.com/sonatype-nexus-community/nancy@latest
+                        fi
+                        
+                        # Check for vulnerable dependencies
+                        go list -json -deps ./... | nancy sleuth 
+                    '''
+                }
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'gosec-report.json', allowEmptyArchive: true
+                }
+            }
+        }
+        stage('Build Summary') {
+            steps {
+                script {
+                    echo '''
+                    ================================================== 
+                           BUILD SUMMARY                           
+                    ==================================================
+                    '''
+                    
+                    def branchName = env.GIT_BRANCH ?: 'unknown'
+                    def isMainBranch = branchName == 'main'
+                    def isPRBuild = env.CHANGE_ID != null
+                    
+                    echo "🏗️  Build Type: ${isPRBuild ? 'Pull Request' : 'Branch Commit'}"
+                    echo "🌿 Branch: ${branchName}"
+                    echo "📦 Version: ${env.VERSION}"
+                    echo "🔗 Commit: ${env.GIT_COMMIT}"
+                    
+                    if (isMainBranch) {
+                        echo """
+                        ✅ MAIN BRANCH BUILD COMPLETED:
+                        ================================
+                        • ✓ Tests passed with coverage check (≥40%)
+                        • ✓ Multi-platform binaries built
+                        • ✓ Artifacts packaged and uploaded to S3
+                        • ✓ Security scan completed
+                        • ✓ Build artifacts archived in Jenkins
+                        
+                        📦 S3 Artifacts Available At:
+                        • Versioned: s3://${env.S3_BUCKET}/${env.S3_PREFIX}/builds/${env.VERSION}/
+                        • Latest: s3://${env.S3_BUCKET}/${env.S3_PREFIX}/latest/
+                        """
+                    } else {
+                        echo """
+                        ✅ ${isPRBuild ? 'PR' : 'FEATURE BRANCH'} BUILD COMPLETED:
+                        ================================
+                        • ✓ Tests passed with coverage check (≥40%)
+                        • ✓ Multi-platform binaries built successfully
+                        • ✓ Build artifacts archived in Jenkins
+                        • ℹ️  No S3 upload (main branch only)
+                        • ℹ️  No security scan (main branch only)
+                        
+                        🔄 Ready for merge to main branch
+                        """
+                    }
+                    
+                    echo "=================================================="
+                }
+            }
+        }
         stage('Update Application Repository') {
             steps {
                 script {

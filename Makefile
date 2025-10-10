@@ -61,7 +61,11 @@ check-mod:
 		$(GOCMD) mod init ${MODULE_NAME}; \
 	fi
 	@echo "Tidying dependencies..."
-	@$(GOMOD) tidy
+	@if [ -d pkg/mocks ]; then \
+		$(GOMOD) tidy; \
+	else \
+		echo "Mocks not generated yet, skipping tidy..."; \
+	fi
 
 .PHONY: vendor
 vendor: check-mod
@@ -78,7 +82,7 @@ vendor-clean:
 install-mockery:
 	@echo "Installing mockery..."
 	@if ! command -v mockery > /dev/null; then \
-		$(GOGET) github.com/vektra/mockery/v2@latest; \
+		$(GOCMD) install github.com/vektra/mockery/v2@latest; \
 		echo "✓ Mockery installed"; \
 	else \
 		echo "✓ Mockery already installed"; \
@@ -87,7 +91,7 @@ install-mockery:
 .PHONY: generate-mocks
 generate-mocks: vendor-clean install-mockery
 	@echo "Generating mocks..."
-	@PATH=$(PATH):$(shell go env GOPATH)/bin $(GOGENERATE) ./pkg/interfaces/...
+	@PATH="$(PATH):$(shell go env GOPATH)/bin:$(HOME)/go/bin" $(GOGENERATE) ./pkg/interfaces/...
 	@echo "Tidying dependencies after mock generation..."
 	@$(GOMOD) tidy
 	@echo "✓ Mocks generated in pkg/mocks/"
@@ -110,38 +114,38 @@ build: check-mod generate-mocks vendor
 	@echo "Build complete: ${BUILD_DIR}/${BINARY_NAME}"
 
 .PHONY: build-all
-build-all: vendor build-darwin-amd64 build-darwin-arm64 build-linux-amd64 build-linux-arm64 build-windows-amd64
+build-all: build-darwin-amd64 build-darwin-arm64 build-linux-amd64 build-linux-arm64 build-windows-amd64
 
 .PHONY: build-darwin-amd64
-build-darwin-amd64: check-mod generate-mocks vendor
+build-darwin-amd64: generate-mocks check-mod vendor
 	@echo "Building for Darwin/AMD64..."
 	@mkdir -p ${BUILD_DIR}/darwin-amd64
 	@GOOS=darwin GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/darwin-amd64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Darwin/AMD64 build complete"
 
 .PHONY: build-darwin-arm64
-build-darwin-arm64: check-mod generate-mocks vendor
+build-darwin-arm64: generate-mocks check-mod vendor
 	@echo "Building for Darwin/ARM64 (Apple Silicon)..."
 	@mkdir -p ${BUILD_DIR}/darwin-arm64
 	@GOOS=darwin GOARCH=arm64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/darwin-arm64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Darwin/ARM64 build complete"
 
 .PHONY: build-linux-amd64
-build-linux-amd64: check-mod generate-mocks vendor
+build-linux-amd64: generate-mocks check-mod vendor
 	@echo "Building for Linux/AMD64..."
 	@mkdir -p ${BUILD_DIR}/linux-amd64
 	@GOOS=linux GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/linux-amd64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Linux/AMD64 build complete"
 
 .PHONY: build-linux-arm64
-build-linux-arm64: check-mod generate-mocks vendor
+build-linux-arm64: generate-mocks check-mod vendor
 	@echo "Building for Linux/ARM64..."
 	@mkdir -p ${BUILD_DIR}/linux-arm64
 	@GOOS=linux GOARCH=arm64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/linux-arm64/${BINARY_NAME} ./${CMD_DIR}
 	@echo "✓ Linux/ARM64 build complete"
 
 .PHONY: build-windows-amd64
-build-windows-amd64: check-mod generate-mocks vendor
+build-windows-amd64: generate-mocks check-mod vendor
 	@echo "Building for Windows/AMD64..."
 	@mkdir -p ${BUILD_DIR}/windows-amd64
 	@GOOS=windows GOARCH=amd64 $(GOBUILD) ${LDFLAGS} -o ${BUILD_DIR}/windows-amd64/${BINARY_NAME}.exe ./${CMD_DIR}
@@ -159,7 +163,7 @@ version:
 	@echo "Date: ${DATE}"
 
 .PHONY: tests
-tests: check-mod generate-mocks vendor
+tests: generate-mocks check-mod vendor
 	@echo "Running all tests..."
 	@$(GOTEST) -v ./...
 	@echo ""

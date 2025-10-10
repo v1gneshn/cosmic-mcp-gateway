@@ -152,7 +152,7 @@ func TestSSETransport(t *testing.T) {
 
 	// This will likely fail during connection, but tests transport creation
 	_, err := New(ctx, "sse-test", cfg)
-	
+
 	// We expect this to fail since our mock server doesn't implement MCP protocol
 	if err == nil {
 		t.Log("SSE client creation succeeded (unexpected but not necessarily wrong)")

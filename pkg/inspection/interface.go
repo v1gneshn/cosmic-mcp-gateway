@@ -17,13 +17,13 @@ var (
 type Client interface {
 	// InspectListTools inspects a list tools response
 	InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error
-	
+
 	// InspectCallTool inspects a tool call request and response
 	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error
-	
+
 	// IsEnabled checks if inspection is enabled
 	IsEnabled() bool
-	
+
 	// GetName returns the name of the inspection client
 	GetName() string
 }
@@ -60,12 +60,12 @@ func (r *Registry) Create(config Config) (Client, error) {
 	if !config.Enabled {
 		return &NoOpClient{}, nil
 	}
-	
+
 	factory, exists := r.factories[config.Type]
 	if !exists {
 		return nil, errors.New("unknown inspection client type: " + config.Type)
 	}
-	
+
 	return factory(config)
 }
 

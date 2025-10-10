@@ -42,7 +42,7 @@ func (c *ExampleClient) InspectListTools(ctx context.Context, serverName string,
 	// 1. Check for suspicious tool names
 	// 2. Validate tool descriptions
 	// 3. Apply custom business rules
-	
+
 	for _, tool := range tools {
 		if err := c.validateTool(tool); err != nil {
 			logger.Warn(ctx, "[%s] Tool validation failed for %s: %v", c.name, tool.Name, err)
@@ -65,7 +65,7 @@ func (c *ExampleClient) InspectCallTool(ctx context.Context, serverName string, 
 	// 1. Validate request parameters
 	// 2. Check response content
 	// 3. Apply security policies
-	
+
 	if request != nil {
 		if err := c.validateRequest(request); err != nil {
 			logger.Warn(ctx, "[%s] Request validation failed: %v", c.name, err)
@@ -99,7 +99,7 @@ func (c *ExampleClient) validateTool(tool *mcp.Tool) error {
 	if tool.Name == "" {
 		return fmt.Errorf("tool name cannot be empty")
 	}
-	
+
 	// Check for blacklisted tool names
 	blacklist := []string{"dangerous_tool", "admin_only"}
 	for _, blocked := range blacklist {
@@ -107,7 +107,7 @@ func (c *ExampleClient) validateTool(tool *mcp.Tool) error {
 			return fmt.Errorf("tool %s is blacklisted", tool.Name)
 		}
 	}
-	
+
 	return nil
 }
 
@@ -117,10 +117,10 @@ func (c *ExampleClient) validateRequest(request *mcp.CallToolRequest) error {
 	if request.Params == nil {
 		return fmt.Errorf("request params cannot be nil")
 	}
-	
+
 	// Add custom validation logic here
 	// e.g., check argument values, rate limiting, etc.
-	
+
 	return nil
 }
 
@@ -131,14 +131,14 @@ func (c *ExampleClient) validateResponse(response *mcp.CallToolResult) error {
 		// You might want to allow errors or apply special handling
 		return nil
 	}
-	
+
 	// Check response content
 	for _, content := range response.Content {
 		if err := c.validateContent(content); err != nil {
 			return err
 		}
 	}
-	
+
 	return nil
 }
 
@@ -155,14 +155,11 @@ func (c *ExampleClient) validateContent(content mcp.Content) error {
 		// Validate image content if needed
 		// Could check file size, format, etc.
 	}
-	
+
 	return nil
 }
 
-// Factory function for registration
-func newExampleClientFactory(config Config) (Client, error) {
-	return NewExampleClient(config)
-}
-
 // To register this client, add to factory.go:
-// registry.Register("example", newExampleClientFactory)
+// registry.Register("example", func(config Config) (Client, error) {
+//     return NewExampleClient(config)
+// })

@@ -29,7 +29,7 @@ func TestMCPGatewayCreation(t *testing.T) {
 
 	ctx := context.Background()
 	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
-	
+
 	// Since echo doesn't implement MCP protocol, we expect connection to fail
 	if err == nil {
 		t.Error("Expected gateway creation to fail with echo command (not MCP server)")
@@ -55,7 +55,7 @@ func TestMCPGatewayCreationWithInvalidServer(t *testing.T) {
 
 	ctx := context.Background()
 	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
-	
+
 	// Should fail because no servers can be connected (invalid transport)
 	if err == nil {
 		t.Error("Expected gateway creation to fail with invalid transport")
@@ -87,7 +87,7 @@ func TestToolNamePrefixing(t *testing.T) {
 	for _, tt := range tests {
 		result := prefixToolName(tt.serverName, tt.toolName)
 		if result != tt.expected {
-			t.Errorf("prefixToolName(%q, %q) = %q, want %q", 
+			t.Errorf("prefixToolName(%q, %q) = %q, want %q",
 				tt.serverName, tt.toolName, result, tt.expected)
 		}
 	}
@@ -112,7 +112,7 @@ func TestExtractServerFromToolName(t *testing.T) {
 
 	for _, tt := range tests {
 		server, tool, err := extractServerFromToolName(tt.toolName)
-		
+
 		if tt.expectedError {
 			if err == nil {
 				t.Errorf("extractServerFromToolName(%q) expected error but got none", tt.toolName)
@@ -126,12 +126,12 @@ func TestExtractServerFromToolName(t *testing.T) {
 		}
 
 		if server != tt.expectedServer {
-			t.Errorf("extractServerFromToolName(%q) server = %q, want %q", 
+			t.Errorf("extractServerFromToolName(%q) server = %q, want %q",
 				tt.toolName, server, tt.expectedServer)
 		}
 
 		if tool != tt.expectedTool {
-			t.Errorf("extractServerFromToolName(%q) tool = %q, want %q", 
+			t.Errorf("extractServerFromToolName(%q) tool = %q, want %q",
 				tt.toolName, tool, tt.expectedTool)
 		}
 	}
@@ -142,7 +142,7 @@ func TestGatewayWithEmptyServers(t *testing.T) {
 
 	ctx := context.Background()
 	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
-	
+
 	// Should fail because no servers are configured
 	if err == nil {
 		t.Error("Expected gateway creation to fail with empty servers")
@@ -172,7 +172,7 @@ func TestGatewayName(t *testing.T) {
 
 	ctx := context.Background()
 	gateway, err := NewMCPGateway(ctx, "my-test-gateway", servers)
-	
+
 	// Should fail because echo doesn't implement MCP protocol
 	if err == nil {
 		t.Error("Expected gateway creation to fail with echo command")
@@ -189,31 +189,30 @@ func TestGatewayName(t *testing.T) {
 	}
 }
 
-
 func TestToolRegistration(t *testing.T) {
 	// This is more of an integration test that would require actual server connections
 	// For now, we test the tool name manipulation functions which are core to the gateway
-	
+
 	serverName := "test-server"
 	toolName := "test-tool"
-	
+
 	prefixed := prefixToolName(serverName, toolName)
 	expectedPrefix := "test-server_test-tool"
-	
+
 	if prefixed != expectedPrefix {
 		t.Errorf("Expected prefixed tool name %q, got %q", expectedPrefix, prefixed)
 	}
-	
+
 	// Test extraction
 	extractedServer, extractedTool, err := extractServerFromToolName(prefixed)
 	if err != nil {
 		t.Fatalf("Failed to extract server from tool name: %v", err)
 	}
-	
+
 	if extractedServer != serverName {
 		t.Errorf("Expected server %q, got %q", serverName, extractedServer)
 	}
-	
+
 	if extractedTool != toolName {
 		t.Errorf("Expected tool %q, got %q", toolName, extractedTool)
 	}
@@ -222,7 +221,7 @@ func TestToolRegistration(t *testing.T) {
 func BenchmarkToolNamePrefixing(b *testing.B) {
 	serverName := "test-server"
 	toolName := "test-tool"
-	
+
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = prefixToolName(serverName, toolName)
@@ -231,7 +230,7 @@ func BenchmarkToolNamePrefixing(b *testing.B) {
 
 func BenchmarkExtractServerFromToolName(b *testing.B) {
 	toolName := "test-server_test-tool"
-	
+
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _, _ = extractServerFromToolName(toolName)
@@ -242,10 +241,10 @@ func BenchmarkExtractServerFromToolName(b *testing.B) {
 
 func TestMCPGateway_registerAllTools_Success(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Create mock server
 	mockServer := mocks.NewMCPServer(t)
-	
+
 	// Create mock tools
 	tools := []types.Tool{
 		{
@@ -254,28 +253,28 @@ func TestMCPGateway_registerAllTools_Success(t *testing.T) {
 			InputSchema: []byte(`{"type": "object"}`),
 		},
 		{
-			Name:        "another_tool", 
+			Name:        "another_tool",
 			Description: "Another test tool",
 			InputSchema: []byte(`{"type": "object", "properties": {"arg1": {"type": "string"}}}`),
 		},
 	}
 	mockServer.On("ListTools", ctx).Return(tools, nil)
-	
+
 	// Create mock inspection client
 	mockInspection := mocks.NewInspectionClient(t)
 	mockInspection.On("IsEnabled").Return(true)
-	
+
 	// Set up inspection expectations
 	mockInspection.On("InspectListTools", ctx, "test-server", mock.MatchedBy(func(mcpTools []*mcp.Tool) bool {
 		// Verify the converted tools
 		return len(mcpTools) == 2 &&
-			   mcpTools[0].Name == "test_tool" &&
-			   mcpTools[1].Name == "another_tool"
+			mcpTools[0].Name == "test_tool" &&
+			mcpTools[1].Name == "another_tool"
 	})).Return(nil)
-	
+
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
-	
+
 	// Create gateway with mock dependencies
 	gateway := &MCPGateway{
 		servers: map[string]interfaces.MCPServer{
@@ -284,16 +283,16 @@ func TestMCPGateway_registerAllTools_Success(t *testing.T) {
 		name:             "test-gateway",
 		inspectionClient: mockInspection,
 	}
-	
+
 	// Execute the test
 	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
-	
+
 	// Assertions
 	assert.NoError(t, err)
 	assert.Equal(t, 2, mockMCPServer.registeredToolsCount)
 	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
 	assert.Contains(t, mockMCPServer.registeredTools, "test-server_another_tool")
-	
+
 	// Verify all mocks were called as expected
 	mockServer.AssertExpectations(t)
 	mockInspection.AssertExpectations(t)
@@ -301,10 +300,10 @@ func TestMCPGateway_registerAllTools_Success(t *testing.T) {
 
 func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Create mock server
 	mockServer := mocks.NewMCPServer(t)
-	
+
 	// Create mock tools
 	tools := []types.Tool{
 		{
@@ -314,18 +313,18 @@ func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
 		},
 	}
 	mockServer.On("ListTools", ctx).Return(tools, nil)
-	
+
 	// Create mock inspection client that blocks
 	mockInspection := mocks.NewInspectionClient(t)
 	mockInspection.On("IsEnabled").Return(true)
-	
+
 	// Set up inspection to block the tools
 	mockInspection.On("InspectListTools", ctx, "blocked-server", mock.AnythingOfType("[]*mcp.Tool")).
 		Return(inspection.ErrInspectionBlocked)
-	
+
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
-	
+
 	// Create gateway with mock dependencies
 	gateway := &MCPGateway{
 		servers: map[string]interfaces.MCPServer{
@@ -334,14 +333,14 @@ func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
 		name:             "test-gateway",
 		inspectionClient: mockInspection,
 	}
-	
+
 	// Execute the test
 	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
-	
+
 	// Assertions
-	assert.NoError(t, err) // Gateway should continue despite blocked server
+	assert.NoError(t, err)                                 // Gateway should continue despite blocked server
 	assert.Equal(t, 0, mockMCPServer.registeredToolsCount) // No tools should be registered
-	
+
 	// Verify all mocks were called as expected
 	mockServer.AssertExpectations(t)
 	mockInspection.AssertExpectations(t)
@@ -349,10 +348,10 @@ func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
 
 func TestMCPGateway_registerAllTools_InspectionDisabled(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Create mock server
 	mockServer := mocks.NewMCPServer(t)
-	
+
 	// Create mock tools
 	tools := []types.Tool{
 		{
@@ -362,15 +361,15 @@ func TestMCPGateway_registerAllTools_InspectionDisabled(t *testing.T) {
 		},
 	}
 	mockServer.On("ListTools", ctx).Return(tools, nil)
-	
+
 	// Create mock inspection client that is disabled
 	mockInspection := mocks.NewInspectionClient(t)
 	mockInspection.On("IsEnabled").Return(false)
 	// InspectListTools should not be called when disabled
-	
+
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
-	
+
 	// Create gateway with mock dependencies
 	gateway := &MCPGateway{
 		servers: map[string]interfaces.MCPServer{
@@ -379,15 +378,15 @@ func TestMCPGateway_registerAllTools_InspectionDisabled(t *testing.T) {
 		name:             "test-gateway",
 		inspectionClient: mockInspection,
 	}
-	
+
 	// Execute the test
 	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
-	
+
 	// Assertions
 	assert.NoError(t, err)
 	assert.Equal(t, 1, mockMCPServer.registeredToolsCount)
 	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
-	
+
 	// Verify all mocks were called as expected
 	mockServer.AssertExpectations(t)
 	mockInspection.AssertExpectations(t)
@@ -395,18 +394,18 @@ func TestMCPGateway_registerAllTools_InspectionDisabled(t *testing.T) {
 
 func TestMCPGateway_registerAllTools_ServerError(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Create mock server that returns an error
 	mockServer := mocks.NewMCPServer(t)
 	mockServer.On("ListTools", ctx).Return(nil, errors.New("server error"))
-	
+
 	// Create mock inspection client
 	mockInspection := mocks.NewInspectionClient(t)
 	// IsEnabled and InspectListTools should not be called for failed server
-	
+
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
-	
+
 	// Create gateway with mock dependencies
 	gateway := &MCPGateway{
 		servers: map[string]interfaces.MCPServer{
@@ -415,14 +414,14 @@ func TestMCPGateway_registerAllTools_ServerError(t *testing.T) {
 		name:             "test-gateway",
 		inspectionClient: mockInspection,
 	}
-	
+
 	// Execute the test
 	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
-	
+
 	// Assertions
-	assert.NoError(t, err) // Gateway should continue despite server error
+	assert.NoError(t, err)                                 // Gateway should continue despite server error
 	assert.Equal(t, 0, mockMCPServer.registeredToolsCount) // No tools should be registered
-	
+
 	// Verify all mocks were called as expected
 	mockServer.AssertExpectations(t)
 	mockInspection.AssertExpectations(t)
@@ -430,10 +429,10 @@ func TestMCPGateway_registerAllTools_ServerError(t *testing.T) {
 
 func TestMCPGateway_registerAllTools_InspectionError(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Create mock server
 	mockServer := mocks.NewMCPServer(t)
-	
+
 	// Create mock tools
 	tools := []types.Tool{
 		{
@@ -443,18 +442,18 @@ func TestMCPGateway_registerAllTools_InspectionError(t *testing.T) {
 		},
 	}
 	mockServer.On("ListTools", ctx).Return(tools, nil)
-	
+
 	// Create mock inspection client that returns an error (not blocked)
 	mockInspection := mocks.NewInspectionClient(t)
 	mockInspection.On("IsEnabled").Return(true)
-	
+
 	// Set up inspection to return a non-blocking error
 	mockInspection.On("InspectListTools", ctx, "test-server", mock.AnythingOfType("[]*mcp.Tool")).
 		Return(errors.New("inspection service unavailable"))
-	
+
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
-	
+
 	// Create gateway with mock dependencies
 	gateway := &MCPGateway{
 		servers: map[string]interfaces.MCPServer{
@@ -463,15 +462,15 @@ func TestMCPGateway_registerAllTools_InspectionError(t *testing.T) {
 		name:             "test-gateway",
 		inspectionClient: mockInspection,
 	}
-	
+
 	// Execute the test
 	err := gateway.registerAllToolsWithMockServer(ctx, mockMCPServer)
-	
+
 	// Assertions
-	assert.NoError(t, err) // Gateway should continue despite inspection error
+	assert.NoError(t, err)                                 // Gateway should continue despite inspection error
 	assert.Equal(t, 1, mockMCPServer.registeredToolsCount) // Tools should still be registered
 	assert.Contains(t, mockMCPServer.registeredTools, "test-server_test_tool")
-	
+
 	// Verify all mocks were called as expected
 	mockServer.AssertExpectations(t)
 	mockInspection.AssertExpectations(t)
@@ -521,7 +520,7 @@ func (g *MCPGateway) registerAllToolsWithMockServer(ctx context.Context, server 
 		for _, tool := range tools {
 			prefixedName := prefixToolName(serverName, tool.Name)
 			prefixedDescription := prefixedName + " - " + tool.Description
-			
+
 			// Create a tool definition
 			mcpTool := &mcp.Tool{
 				Name:        prefixedName,

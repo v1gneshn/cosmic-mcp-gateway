@@ -36,13 +36,13 @@ func NewMCPGateway(ctx context.Context, name string, servers map[string]config.S
 	for serverName, serverConfig := range servers {
 		func(serverName string, serverConfig config.ServerConfig) {
 			logger.Info(ctx, "Connecting to backend server: %s", serverName)
-			
+
 			mcpClient, err := client.New(ctx, serverName, serverConfig)
 			if err != nil {
 				logger.Error(ctx, "Failed to create client for server %s: %v", serverName, err)
 				return // Skip this server but continue with others
 			}
-			
+
 			// If initialization fails, we need to close the client
 			// If it succeeds, we keep it open and add to gateway.servers
 			initialized := false
@@ -81,7 +81,7 @@ func (g *MCPGateway) RunStdio(ctx context.Context) error {
 		Name:    g.name,
 		Version: "1.0.0",
 	}
-	
+
 	server := mcp.NewServer(impl, nil)
 
 	// Discover tools from all backend servers and register them
@@ -91,7 +91,7 @@ func (g *MCPGateway) RunStdio(ctx context.Context) error {
 
 	// Run server over stdio
 	transport := &mcp.StdioTransport{}
-	
+
 	logger.Info(ctx, "MCP Gateway server started and listening on stdio")
 	return server.Run(ctx, transport)
 }
@@ -102,7 +102,7 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 
 	for serverName, mcpClient := range g.servers {
 		logger.Debug(ctx, "Getting tools from server: %s", serverName)
-		
+
 		tools, err := mcpClient.ListTools(ctx)
 		if err != nil {
 			logger.Error(ctx, "Failed to get tools from server %s: %v", serverName, err)
@@ -137,7 +137,7 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 		for _, tool := range tools {
 			prefixedName := prefixToolName(serverName, tool.Name)
 			prefixedDescription := fmt.Sprintf("[%s] %s", serverName, tool.Description)
-			
+
 			// Create a tool definition
 			mcpTool := &mcp.Tool{
 				Name:        prefixedName,
@@ -147,10 +147,10 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 
 			// Create a handler for this specific tool
 			handler := g.createToolHandler(serverName, tool.Name)
-			
+
 			// Register the tool with the server
 			server.AddTool(mcpTool, handler)
-			
+
 			logger.Debug(ctx, "Registered tool: %s (from %s)", prefixedName, serverName)
 		}
 
@@ -171,18 +171,18 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 			return nil, fmt.Errorf("server %s not found", serverName)
 		}
 
-        // Pre-call inspection/logging (Request event), mirroring Python plugin behavior
-        if g.inspectionClient.IsEnabled() {
-            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil); err != nil {
-                if err == inspection.ErrInspectionBlocked {
-                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
-                    // Return a shaped response with exact blocking text expected by detectors
-                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
-                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
-                }
-                logger.Warn(ctx, "Pre-call inspection error for %s/%s: %v", serverName, toolName, err)
-            }
-        }
+		// Pre-call inspection/logging (Request event), mirroring Python plugin behavior
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
+					// Return a shaped response with exact blocking text expected by detectors
+					blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+					return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+				}
+				logger.Warn(ctx, "Pre-call inspection error for %s/%s: %v", serverName, toolName, err)
+			}
+		}
 
 		// Convert arguments from raw message to map
 		var arguments map[string]interface{}
@@ -214,19 +214,19 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 			IsError: result.IsError,
 		}
 
-        // Post-call inspection/logging (Response event)
-        if g.inspectionClient.IsEnabled() {
-            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult); err != nil {
-                if err == inspection.ErrInspectionBlocked {
-                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
-                    // Overwrite response with expected blocking text
-                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
-                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
-                }
-                // Post-call errors should not fail the tool call path
-                logger.Warn(ctx, "Post-call inspection error for %s/%s: %v", serverName, toolName, err)
-            }
-        }
+		// Post-call inspection/logging (Response event)
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
+					// Overwrite response with expected blocking text
+					blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+					return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+				}
+				// Post-call errors should not fail the tool call path
+				logger.Warn(ctx, "Post-call inspection error for %s/%s: %v", serverName, toolName, err)
+			}
+		}
 
 		return mcpResult, nil
 	}
@@ -235,7 +235,7 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 // Close closes all backend server connections
 func (g *MCPGateway) Close() error {
 	logger.Info(context.Background(), "Closing gateway connections to %d servers", len(g.servers))
-	
+
 	var errors []string
 	for serverName, mcpClient := range g.servers {
 		if err := mcpClient.Close(); err != nil {

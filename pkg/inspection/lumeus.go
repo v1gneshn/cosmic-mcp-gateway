@@ -201,19 +201,6 @@ func (c *LumeusClient) extractParametersFromSchema(schema interface{}) []string 
 	return params
 }
 
-// createBaseLogEntry creates a base log entry with common fields
-func (c *LumeusClient) createBaseLogEntry() UserActivityLog {
-	return UserActivityLog{
-		UUID:                      uuid.New().String(),
-		Source:                    "",
-		FinalAction:               "Monitor",
-		FirewallPolicyApplied:     false,
-		Host:                      c.hostname,
-		ActivityAdditionalDetails: []interface{}{},
-		Detections:                []string{},
-	}
-}
-
 // sendInspectionRequest sends the inspection request to the backend
 func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivityLog) error {
 	// Build the request payload as a single log entry

@@ -24,9 +24,9 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 		assert.Equal(t, "POST", r.Method)
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 
-        // Parse the request body to verify it's correctly formatted (single log)
-        var request InspectionRequest
-        err := json.NewDecoder(r.Body).Decode(&request)
+		// Parse the request body to verify it's correctly formatted (single log)
+		var request InspectionRequest
+		err := json.NewDecoder(r.Body).Decode(&request)
 		require.NoError(t, err)
 
 		callCount++
@@ -170,23 +170,34 @@ func TestLumeusClient_InspectListTools_ServerError(t *testing.T) {
 }
 
 func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
+	callCount := 0
+
 	// Create a test server that responds with 200 OK
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/post_mcp_log", r.URL.Path)
 		assert.Equal(t, "POST", r.Method)
 
-        // Parse the request body to verify it's correctly formatted (single log)
-        var request InspectionRequest
-        err := json.NewDecoder(r.Body).Decode(&request)
+		// Parse the request body to verify it's correctly formatted (single log)
+		var request InspectionRequest
+		err := json.NewDecoder(r.Body).Decode(&request)
 		require.NoError(t, err)
 
-        // Verify the request structure (single log fields)
-        assert.Equal(t, "Response", request.EventType)
-        assert.Contains(t, request.ReqPrompt, "test-server")
-        assert.Contains(t, request.ReqPrompt, "test_tool")
-        assert.NotNil(t, request.RespPrompt)
-        assert.Contains(t, *request.RespPrompt, "Tool executed successfully")
-        assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
+		callCount++
+
+		if callCount == 1 {
+			// First call should be Request event
+			assert.Equal(t, "Request", request.EventType)
+			assert.Contains(t, request.ReqPrompt, "test-server")
+			assert.Contains(t, request.ReqPrompt, "test_tool")
+			assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
+		} else if callCount == 2 {
+			// Second call should be Response event
+			assert.Equal(t, "Response", request.EventType)
+			assert.Equal(t, "MCP server response", request.ReqPrompt)
+			assert.NotNil(t, request.RespPrompt)
+			assert.Contains(t, *request.RespPrompt, "Tool executed successfully")
+			assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
+		}
 
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(InspectionResponse{Status: "success"})
@@ -245,7 +256,7 @@ func TestLumeusClient_IsEnabled(t *testing.T) {
 		{
 			name:       "enabled via config",
 			envValue:   "9090",
-			configPort: "9090", 
+			configPort: "9090",
 			expected:   true,
 		},
 		{
@@ -263,8 +274,8 @@ func TestLumeusClient_IsEnabled(t *testing.T) {
 
 			// Create config
 			config := Config{
-				Enabled: true,
-				Type:    "lumeus",
+				Enabled:  true,
+				Type:     "lumeus",
 				Settings: map[string]interface{}{},
 			}
 			if tt.configPort != "" {
@@ -283,8 +294,8 @@ func TestLumeusClient_IsEnabled(t *testing.T) {
 
 func TestLumeusClient_GetName(t *testing.T) {
 	config := Config{
-		Enabled: true,
-		Type:    "lumeus",
+		Enabled:  true,
+		Type:     "lumeus",
 		Settings: map[string]interface{}{},
 	}
 
@@ -297,8 +308,8 @@ func TestLumeusClient_GetName(t *testing.T) {
 func TestLumeusClient_InterfaceCompliance(t *testing.T) {
 	// Compile-time test to ensure LumeusClient implements interfaces.InspectionClient
 	config := Config{
-		Enabled: true,
-		Type:    "lumeus",
+		Enabled:  true,
+		Type:     "lumeus",
 		Settings: map[string]interface{}{},
 	}
 
@@ -311,8 +322,8 @@ func TestLumeusClient_InterfaceCompliance(t *testing.T) {
 
 func TestLumeusClient_formatToolForInspection(t *testing.T) {
 	config := Config{
-		Enabled: true,
-		Type:    "lumeus",
+		Enabled:  true,
+		Type:     "lumeus",
 		Settings: map[string]interface{}{},
 	}
 
@@ -343,8 +354,8 @@ func TestLumeusClient_formatToolForInspection(t *testing.T) {
 
 func TestLumeusClient_extractParametersFromSchema(t *testing.T) {
 	config := Config{
-		Enabled: true,
-		Type:    "lumeus",
+		Enabled:  true,
+		Type:     "lumeus",
 		Settings: map[string]interface{}{},
 	}
 
@@ -382,7 +393,7 @@ func TestLumeusClient_extractParametersFromSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := client.extractParametersFromSchema(tt.schema)
-			
+
 			// Sort both slices to handle different iteration orders
 			assert.ElementsMatch(t, tt.expected, result)
 		})

@@ -80,18 +80,18 @@ func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient,
 func (c *MCPClient) createStdioTransport(ctx context.Context) (mcp.Transport, error) {
 	// Create command
 	cmd := exec.CommandContext(ctx, c.config.Command, c.config.Args...)
-	
+
 	// Set environment variables
 	cmd.Env = os.Environ()
 	for key, value := range c.config.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
 	}
-	
+
 	// Use CommandTransport for stdio communication
 	transport := &mcp.CommandTransport{
 		Command: cmd,
 	}
-	
+
 	return transport, nil
 }
 
@@ -101,7 +101,7 @@ func (c *MCPClient) createSSETransport(ctx context.Context) (mcp.Transport, erro
 		Endpoint:   c.config.URL,
 		HTTPClient: c.buildHTTPClient(),
 	}
-	
+
 	return transport, nil
 }
 
@@ -112,22 +112,22 @@ func (c *MCPClient) createStreamableHTTPTransport(ctx context.Context) (mcp.Tran
 		HTTPClient: c.buildHTTPClient(),
 		MaxRetries: 5, // Default retry count
 	}
-	
+
 	return transport, nil
 }
 
 func (c *MCPClient) buildHTTPClient() *http.Client {
 	client := &http.Client{}
-	
+
 	// Create custom transport to add headers
 	transport := &http.Transport{}
-	
+
 	// Wrap transport to add authentication headers
 	client.Transport = &authTransport{
 		base:   transport,
 		config: c.config,
 	}
-	
+
 	return client
 }
 
@@ -140,12 +140,12 @@ type authTransport struct {
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Clone request to avoid modifying the original
 	reqCopy := req.Clone(req.Context())
-	
+
 	// Add configured headers
 	for k, v := range t.config.Headers {
 		reqCopy.Header.Set(k, v)
 	}
-	
+
 	// Add authentication headers
 	if t.config.Auth != nil {
 		switch t.config.Auth.Type {
@@ -155,7 +155,7 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			reqCopy.SetBasicAuth(t.config.Auth.User, t.config.Auth.Pass)
 		}
 	}
-	
+
 	return t.base.RoundTrip(reqCopy)
 }
 
@@ -185,7 +185,7 @@ func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
 			Name:        tool.Name,
 			Description: tool.Description,
 		}
-		
+
 		// Convert input schema if present
 		if tool.InputSchema != nil {
 			// Need to handle the input schema conversion properly
@@ -198,7 +198,7 @@ func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
 				}
 			}
 		}
-		
+
 		tools = append(tools, convertedTool)
 	}
 

@@ -149,7 +149,7 @@ func TestLoggerFormattingWithContext(t *testing.T) {
 	Info(ctx, "Regular message: %s", "test")
 
 	// Test with context containing request ID
-	ctxWithID := context.WithValue(ctx, "request_id", "req-123")
+	ctxWithID := context.WithValue(ctx, requestIDKey, "req-123")
 	Info(ctxWithID, "Message with request ID: %s", "test")
 
 	// Give some time for the log to be written

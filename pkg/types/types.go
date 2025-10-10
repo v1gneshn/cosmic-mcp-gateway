@@ -2,7 +2,7 @@ package types
 
 import (
 	"encoding/json"
-	
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

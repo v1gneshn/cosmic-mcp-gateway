@@ -16,7 +16,7 @@ type GatewayConfig struct {
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
-	
+
 	// Backend servers that the gateway will proxy to
 	Servers map[string]ServerConfig `json:"servers,omitempty"`
 }
@@ -33,16 +33,16 @@ type ServerConfig struct {
 	// Transport configuration
 	Transport TransportType `json:"transport,omitempty"` // stdio, sse, or http
 	Type      string        `json:"type,omitempty"`      // For backwards compatibility
-	
+
 	// For stdio transport
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
-	
+
 	// For SSE/HTTP transport
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
-	
+
 	// Authentication
 	Auth *AuthConfig `json:"auth,omitempty"`
 }
@@ -68,7 +68,7 @@ func (sc *ServerConfig) Validate() error {
 			sc.Transport = TransportStdio
 		}
 	}
-	
+
 	if sc.Transport == "" {
 		sc.Transport = TransportStdio // default to stdio
 	}
@@ -127,10 +127,10 @@ func GetGatewayServers(config *MCPConfig, gatewayName string) (map[string]Server
 	if !exists {
 		return nil, fmt.Errorf("gateway %s not found in configuration", gatewayName)
 	}
-	
+
 	if len(gatewayConfig.Servers) == 0 {
 		return nil, fmt.Errorf("no servers configured for gateway %s", gatewayName)
 	}
-	
+
 	return gatewayConfig.Servers, nil
 }

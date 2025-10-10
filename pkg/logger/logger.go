@@ -15,25 +15,30 @@ var (
 	logger *zap.SugaredLogger
 )
 
+// contextKey is a custom type for context keys to avoid collisions
+type contextKey string
+
+const requestIDKey contextKey = "request_id"
+
 type Config struct {
-	LogFile      string
-	MaxSize      int  // megabytes
-	MaxBackups   int  // number of old log files to retain
-	MaxAge       int  // days
-	Compress     bool // compress old log files
-	ConsoleLog   bool // also log to console
-	DebugLevel   bool // enable debug level logging
+	LogFile    string
+	MaxSize    int  // megabytes
+	MaxBackups int  // number of old log files to retain
+	MaxAge     int  // days
+	Compress   bool // compress old log files
+	ConsoleLog bool // also log to console
+	DebugLevel bool // enable debug level logging
 }
 
 func DefaultConfig() *Config {
 	return &Config{
 		LogFile:    "mcp-gateway.log",
-		MaxSize:    1,      // 1 MB
-		MaxBackups: 5,      // keep 5 old log files
-		MaxAge:     7,      // keep for 7 days
-		Compress:   true,   // compress old logs
-		ConsoleLog: true,   // log to console as well
-		DebugLevel: false,  // info level by default
+		MaxSize:    1,     // 1 MB
+		MaxBackups: 5,     // keep 5 old log files
+		MaxAge:     7,     // keep for 7 days
+		Compress:   true,  // compress old logs
+		ConsoleLog: true,  // log to console as well
+		DebugLevel: false, // info level by default
 	}
 }
 
@@ -121,12 +126,12 @@ func Close() {
 // formatMessage creates a consistent message format
 func formatMessage(ctx context.Context, format string, args ...interface{}) string {
 	message := fmt.Sprintf(format, args...)
-	
+
 	// Extract request ID or trace ID from context if available
-	if requestID := ctx.Value("request_id"); requestID != nil {
+	if requestID := ctx.Value(requestIDKey); requestID != nil {
 		return fmt.Sprintf("[%v] %s", requestID, message)
 	}
-	
+
 	return message
 }
 

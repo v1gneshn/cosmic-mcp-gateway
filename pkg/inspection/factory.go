@@ -3,7 +3,7 @@ package inspection
 import (
 	"context"
 	"os"
-	
+
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
 
@@ -18,15 +18,15 @@ func NewClient(config Config) (Client, error) {
 func NewClientFromEnv() Client {
 	ctx := context.Background()
 	port := os.Getenv("LUMEUS_CALLBACK_PORT")
-	
+
 	logger.Debug(ctx, "=== INSPECTION CLIENT FACTORY ===")
 	logger.Debug(ctx, "Checking environment for inspection configuration")
 	logger.Debug(ctx, "LUMEUS_CALLBACK_PORT: '%s'", port)
-	
+
 	// Check if Lumeus inspection is enabled
 	if port != "" {
 		logger.Info(ctx, "Creating Lumeus inspection client with port: %s", port)
-		
+
 		config := Config{
 			Enabled: true,
 			Type:    "lumeus",
@@ -34,18 +34,18 @@ func NewClientFromEnv() Client {
 				"port": port,
 			},
 		}
-		
+
 		client, err := NewClient(config)
 		if err != nil {
 			logger.Error(ctx, "Failed to create Lumeus client, falling back to no-op: %v", err)
 			// Fall back to no-op client on error
 			return &NoOpClient{}
 		}
-		
+
 		logger.Info(ctx, "Successfully created Lumeus inspection client")
 		return client
 	}
-	
+
 	logger.Info(ctx, "No inspection configuration found, using no-op client")
 	// Return no-op client if no inspection is configured
 	return &NoOpClient{}
@@ -57,7 +57,7 @@ func registerBuiltinClients(registry *Registry) {
 	registry.Register("lumeus", func(config Config) (Client, error) {
 		return NewLumeusClient(config)
 	})
-	
+
 	// Add future client types here
 	// registry.Register("other_provider", func(config Config) (Client, error) {
 	//     return NewOtherClient(config)
