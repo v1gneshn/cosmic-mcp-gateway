@@ -456,8 +456,8 @@ func TestCreateStdioTransport(t *testing.T) {
 		Command:   "echo",
 		Args:      []string{"test", "arg1", "arg2"},
 		Env: map[string]string{
-			"TEST_VAR":     "test_value",
-			"ANOTHER_VAR":  "another_value",
+			"TEST_VAR":    "test_value",
+			"ANOTHER_VAR": "another_value",
 		},
 	}
 
