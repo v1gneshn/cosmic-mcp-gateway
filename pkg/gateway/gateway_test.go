@@ -535,3 +535,174 @@ func (g *MCPGateway) registerAllToolsWithMockServer(ctx context.Context, server 
 
 	return nil
 }
+
+func TestMCPGateway_Close_Success(t *testing.T) {
+	// Create mock servers
+	mockServer1 := mocks.NewMCPServer(t)
+	mockServer2 := mocks.NewMCPServer(t)
+
+	// Set up expectations
+	mockServer1.On("Close").Return(nil)
+	mockServer2.On("Close").Return(nil)
+
+	// Create gateway with mock servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"server1": mockServer1,
+			"server2": mockServer2,
+		},
+		name: "test-gateway",
+	}
+
+	// Execute the test
+	err := gateway.Close()
+
+	// Assertions
+	assert.NoError(t, err)
+
+	// Verify all mocks were called as expected
+	mockServer1.AssertExpectations(t)
+	mockServer2.AssertExpectations(t)
+}
+
+func TestMCPGateway_Close_WithErrors(t *testing.T) {
+	// Create mock servers
+	mockServer1 := mocks.NewMCPServer(t)
+	mockServer2 := mocks.NewMCPServer(t)
+
+	// Set up expectations - server1 fails, server2 succeeds
+	mockServer1.On("Close").Return(errors.New("connection timeout"))
+	mockServer2.On("Close").Return(nil)
+
+	// Create gateway with mock servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"server1": mockServer1,
+			"server2": mockServer2,
+		},
+		name: "test-gateway",
+	}
+
+	// Execute the test
+	err := gateway.Close()
+
+	// Assertions
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "errors closing servers")
+	assert.Contains(t, err.Error(), "server1")
+	assert.Contains(t, err.Error(), "connection timeout")
+
+	// Verify all mocks were called as expected
+	mockServer1.AssertExpectations(t)
+	mockServer2.AssertExpectations(t)
+}
+
+func TestMCPGateway_Close_AllErrors(t *testing.T) {
+	// Create mock servers
+	mockServer1 := mocks.NewMCPServer(t)
+	mockServer2 := mocks.NewMCPServer(t)
+
+	// Set up expectations - both servers fail
+	mockServer1.On("Close").Return(errors.New("timeout"))
+	mockServer2.On("Close").Return(errors.New("connection lost"))
+
+	// Create gateway with mock servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"server1": mockServer1,
+			"server2": mockServer2,
+		},
+		name: "test-gateway",
+	}
+
+	// Execute the test
+	err := gateway.Close()
+
+	// Assertions
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "errors closing servers")
+	assert.Contains(t, err.Error(), "server1")
+	assert.Contains(t, err.Error(), "server2")
+
+	// Verify all mocks were called as expected
+	mockServer1.AssertExpectations(t)
+	mockServer2.AssertExpectations(t)
+}
+
+func TestMCPGateway_GetServerNames(t *testing.T) {
+	// Create mock servers
+	mockServer1 := mocks.NewMCPServer(t)
+	mockServer2 := mocks.NewMCPServer(t)
+	mockServer3 := mocks.NewMCPServer(t)
+
+	// Create gateway with mock servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"git":   mockServer1,
+			"jira":  mockServer2,
+			"slack": mockServer3,
+		},
+		name: "test-gateway",
+	}
+
+	// Execute the test
+	names := gateway.GetServerNames()
+
+	// Assertions
+	assert.Len(t, names, 3)
+	assert.Contains(t, names, "git")
+	assert.Contains(t, names, "jira")
+	assert.Contains(t, names, "slack")
+}
+
+func TestMCPGateway_GetServerNames_Empty(t *testing.T) {
+	// Create gateway with no servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{},
+		name:    "test-gateway",
+	}
+
+	// Execute the test
+	names := gateway.GetServerNames()
+
+	// Assertions
+	assert.NotNil(t, names)
+	assert.Len(t, names, 0)
+}
+
+func TestMCPGateway_GetServerCount(t *testing.T) {
+	// Create mock servers
+	mockServer1 := mocks.NewMCPServer(t)
+	mockServer2 := mocks.NewMCPServer(t)
+	mockServer3 := mocks.NewMCPServer(t)
+
+	// Create gateway with mock servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{
+			"server1": mockServer1,
+			"server2": mockServer2,
+			"server3": mockServer3,
+		},
+		name: "test-gateway",
+	}
+
+	// Execute the test
+	count := gateway.GetServerCount()
+
+	// Assertions
+	assert.Equal(t, 3, count)
+}
+
+func TestMCPGateway_GetServerCount_Empty(t *testing.T) {
+	// Create gateway with no servers
+	gateway := &MCPGateway{
+		servers: map[string]interfaces.MCPServer{},
+		name:    "test-gateway",
+	}
+
+	// Execute the test
+	count := gateway.GetServerCount()
+
+	// Assertions
+	assert.Equal(t, 0, count)
+}

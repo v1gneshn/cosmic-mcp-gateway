@@ -423,7 +423,7 @@ pipeline {
                             
                             # Install required packages with proper error handling
                             set +e  # Don't exit on error
-                            sudo apt-get install -y binutils gcc libc6-dev file zip
+                            sudo apt-get install -y binutils gcc libc6-dev file zip bc
                             APT_INSTALL_EXIT_CODE=$?
                             set -e  # Re-enable exit on error
                             
@@ -431,7 +431,7 @@ pipeline {
                                 echo "Bulk package installation failed (exit code: $APT_INSTALL_EXIT_CODE), trying individual packages..."
                                 
                                 # Try installing packages individually
-                                for package in binutils gcc libc6-dev file zip; do
+                                for package in binutils gcc libc6-dev file zip bc; do
                                     set +e
                                     sudo apt-get install -y $package
                                     PACKAGE_EXIT_CODE=$?
