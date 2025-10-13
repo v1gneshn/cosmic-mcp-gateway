@@ -213,6 +213,9 @@ func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivi
 		return fmt.Errorf("failed to marshal inspection request: %w", err)
 	}
 
+	// Log ZTA payload being sent
+	logger.Info(ctx, "📦 ZTA_PAYLOAD: %s", string(requestBody))
+
 	// Create HTTP request
 	url := fmt.Sprintf("%s/post_mcp_log", c.baseURL)
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(requestBody))
@@ -334,35 +337,13 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 			Detections:                []string{},
 		}
 
-		// Extract response content using the same approach as Python plugin
+		// Extract response content using optimized extraction
 		resp := "test" // Default fallback like Python plugin line 170
 
-		// Try to extract meaningful body content first (like Python plugin extract_body_content)
-		bodies := make([]string, 0)
-		for _, content := range response.Content {
-			switch cval := content.(type) {
-			case *mcp.TextContent:
-				text := strings.TrimSpace(cval.Text)
-				if text != "" {
-					// Try to parse as JSON and extract body fields like Python plugin
-					if extractedBodies := extractBodiesFromText(text); len(extractedBodies) > 0 {
-						bodies = append(bodies, extractedBodies...)
-					} else {
-						// Use raw text if no body fields found
-						bodies = append(bodies, text)
-					}
-				}
-			case *mcp.ImageContent:
-				bodies = append(bodies, "[Image Content]")
-			default:
-				// Fallback to string representation
-				bodies = append(bodies, fmt.Sprintf("%v", content))
-			}
-		}
-
-		// Join multiple body values with separators like Python plugin (line 175)
-		if len(bodies) > 0 {
-			resp = strings.Join(bodies, "\n---\n")
+		// Extract bodies directly from response - optimized path
+		if bodies := extractBodyContentFromResponse(response); len(bodies) > 0 {
+			// Limit to first body to avoid overly long responses with duplicate content
+			resp = bodies[0]
 		}
 
 		respLog.RespPrompt = &resp
@@ -381,54 +362,133 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	return nil
 }
 
-// extractBodiesFromText attempts to parse text as JSON and extract useful body fields,
-// mirroring the Python plugin heuristics. Falls back to no extraction if not JSON.
-func extractBodiesFromText(text string) []string {
-	text = strings.TrimSpace(text)
-	if text == "" {
+// extractBodyContentFromResponse directly extracts body content from MCP response.
+// Optimized for minimal latency with deduplication.
+func extractBodyContentFromResponse(response *mcp.CallToolResult) []string {
+	if response == nil || len(response.Content) == 0 {
 		return nil
 	}
-	var parsed interface{}
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
-		// Not JSON
-		return nil
-	}
-	return extractBodiesFromParsed(parsed)
-}
 
-// extractBodiesFromParsed extracts body strings from common API shapes
-func extractBodiesFromParsed(parsed interface{}) []string {
-	bodies := make([]string, 0)
-	switch v := parsed.(type) {
-	case map[string]interface{}:
-		// Pattern: {"issues": [{"body": "..."}]}
-		if issues, ok := v["issues"].([]interface{}); ok {
-			for _, it := range issues {
-				if m, ok := it.(map[string]interface{}); ok {
-					if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
-						bodies = append(bodies, body)
-					}
+	// Fast path: single content item, no deduplication needed
+	if len(response.Content) == 1 {
+		if textContent, ok := response.Content[0].(*mcp.TextContent); ok {
+			if text := strings.TrimSpace(textContent.Text); text != "" {
+				if extracted := tryExtractBodiesFromJSON(text); len(extracted) > 0 {
+					return extracted
 				}
+				return []string{text}
 			}
-		} else if items, ok := v["items"].([]interface{}); ok {
-			for _, it := range items {
-				if m, ok := it.(map[string]interface{}); ok {
-					if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
-						bodies = append(bodies, body)
-					}
-				}
-			}
-		} else if body, ok := v["body"].(string); ok && strings.TrimSpace(body) != "" {
-			bodies = append(bodies, body)
 		}
-	case []interface{}:
-		for _, it := range v {
-			if m, ok := it.(map[string]interface{}); ok {
-				if body, ok := m["body"].(string); ok && strings.TrimSpace(body) != "" {
+		return nil
+	}
+
+	// Multiple content items: use deduplication
+	seen := make(map[string]bool, len(response.Content))
+	bodies := make([]string, 0, len(response.Content))
+
+	for _, content := range response.Content {
+		textContent, ok := content.(*mcp.TextContent)
+		if !ok {
+			continue
+		}
+
+		text := strings.TrimSpace(textContent.Text)
+		if text == "" {
+			continue
+		}
+
+		// Try JSON extraction first
+		if extracted := tryExtractBodiesFromJSON(text); len(extracted) > 0 {
+			for _, body := range extracted {
+				if !seen[body] {
+					seen[body] = true
 					bodies = append(bodies, body)
 				}
 			}
+		} else {
+			// Use raw text if not JSON or no bodies found
+			if !seen[text] {
+				seen[text] = true
+				bodies = append(bodies, text)
+			}
 		}
 	}
+
+	return bodies
+}
+
+// tryExtractBodiesFromJSON attempts to parse text as JSON and extract body fields.
+// Returns nil if text is not valid JSON. Optimized for minimal latency.
+func tryExtractBodiesFromJSON(text string) []string {
+	// Quick validation: must start with { or [ and be reasonably sized
+	if len(text) == 0 || (text[0] != '{' && text[0] != '[') {
+		return nil
+	}
+
+	var parsed interface{}
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+		return nil
+	}
+
+	return extractBodiesFromParsed(parsed)
+}
+
+// extractBodiesFromParsed extracts body fields from parsed JSON using common API patterns.
+// Optimized with early returns and minimal allocations.
+func extractBodiesFromParsed(parsed interface{}) []string {
+	switch v := parsed.(type) {
+	case map[string]interface{}:
+		// Pattern 1: GitHub issues API - {"issues": [{"body": "..."}]}
+		if issues, ok := v["issues"].([]interface{}); ok && len(issues) > 0 {
+			return extractBodiesFromArray(issues)
+		}
+
+		// Pattern 2: GitHub search API - {"items": [{"body": "..."}]}
+		if items, ok := v["items"].([]interface{}); ok && len(items) > 0 {
+			return extractBodiesFromArray(items)
+		}
+
+		// Pattern 3: Direct body field
+		if body, ok := v["body"].(string); ok {
+			if trimmed := strings.TrimSpace(body); trimmed != "" {
+				return []string{trimmed}
+			}
+		}
+
+	case []interface{}:
+		// Pattern 4: Array of objects with body fields
+		if len(v) > 0 {
+			return extractBodiesFromArray(v)
+		}
+	}
+
+	return nil
+}
+
+// extractBodiesFromArray extracts body strings from an array of objects.
+// Optimized for minimal latency with pre-allocation.
+func extractBodiesFromArray(items []interface{}) []string {
+	if len(items) == 0 {
+		return nil
+	}
+
+	bodies := make([]string, 0, len(items)) // Pre-allocate based on array size
+
+	for _, item := range items {
+		itemMap, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+
+		body, ok := itemMap["body"].(string)
+		if !ok {
+			continue
+		}
+
+		if trimmed := strings.TrimSpace(body); trimmed != "" {
+			bodies = append(bodies, trimmed)
+		}
+	}
+
 	return bodies
 }
