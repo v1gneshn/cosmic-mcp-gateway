@@ -213,9 +213,6 @@ func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivi
 		return fmt.Errorf("failed to marshal inspection request: %w", err)
 	}
 
-	// Log ZTA payload being sent
-	logger.Info(ctx, "📦 ZTA_PAYLOAD: %s", string(requestBody))
-
 	// Create HTTP request
 	url := fmt.Sprintf("%s/post_mcp_log", c.baseURL)
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(requestBody))
