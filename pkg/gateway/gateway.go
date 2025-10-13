@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,18 +20,26 @@ import (
 type MCPGateway struct {
 	servers          map[string]interfaces.MCPServer
 	name             string
+	outerGatewayName string // The name used when registering this gateway in mcp.json (for 60-char limit calculation)
 	inspectionClient inspection.Client
 }
 
 // NewMCPGateway creates a new MCP gateway instance
 func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig) (*MCPGateway, error) {
+	// Get outer gateway name for 60-char limit calculation (from env or use gateway name as default)
+	outerGatewayName := os.Getenv("MCP_OUTER_GATEWAY_NAME")
+	if outerGatewayName == "" {
+		outerGatewayName = name // Default to using the gateway name itself
+	}
+	
 	gateway := &MCPGateway{
 		servers:          make(map[string]interfaces.MCPServer),
 		name:             name,
+		outerGatewayName: outerGatewayName,
 		inspectionClient: inspection.NewClientFromEnv(),
 	}
 
-	logger.Info(ctx, "Initializing MCP Gateway '%s' with %d backend servers", name, len(servers))
+	logger.Info(ctx, "Initializing MCP Gateway '%s' (outer name: '%s') with %d backend servers", name, outerGatewayName, len(servers))
 
 	// Initialize connections to all backend servers
 	for serverName, serverConfig := range servers {
@@ -134,8 +143,23 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 		}
 
 		// Register each tool with server name prefix
+		registeredCount := 0
+		skippedCount := 0
 		for _, tool := range tools {
 			prefixedName := prefixToolName(serverName, tool.Name)
+			
+			// Calculate total combined tool name length: outerGateway_serverName_toolName
+			// This matches the Python implementation's logic for 60-character limit
+			totalLength := len(g.outerGatewayName) + 1 + len(serverName) + 1 + len(tool.Name)
+			
+			// Skip tools that would exceed 60 character limit when fully qualified
+			if totalLength > 60 {
+				logger.Warn(ctx, "Skipping tool '%s' from server '%s' - total combined length (%d) exceeds 60 character limit (outer: %d, server: %d, tool: %d)",
+					tool.Name, serverName, totalLength, len(g.outerGatewayName), len(serverName), len(tool.Name))
+				skippedCount++
+				continue
+			}
+			
 			prefixedDescription := fmt.Sprintf("[%s] %s", serverName, tool.Description)
 
 			// Create a tool definition
@@ -151,10 +175,14 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 			// Register the tool with the server
 			server.AddTool(mcpTool, handler)
 
-			logger.Debug(ctx, "Registered tool: %s (from %s)", prefixedName, serverName)
+			logger.Debug(ctx, "Registered tool: %s (from %s, total length: %d)", prefixedName, serverName, totalLength)
+			registeredCount++
 		}
 
-		logger.Info(ctx, "Registered %d tools from server %s", len(tools), serverName)
+		if skippedCount > 0 {
+			logger.Warn(ctx, "Skipped %d/%d tools from server '%s' due to 60-character limit", skippedCount, len(tools), serverName)
+		}
+		logger.Info(ctx, "Registered %d/%d tools from server %s", registeredCount, len(tools), serverName)
 	}
 
 	return nil
