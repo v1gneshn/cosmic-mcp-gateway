@@ -213,6 +213,8 @@ func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivi
 		return fmt.Errorf("failed to marshal inspection request: %w", err)
 	}
 
+	// Log ZTA payload being sent
+
 	// Create HTTP request
 	url := fmt.Sprintf("%s/post_mcp_log", c.baseURL)
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(requestBody))
@@ -339,8 +341,7 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 
 		// Extract bodies directly from response - optimized path
 		if bodies := extractBodyContentFromResponse(response); len(bodies) > 0 {
-			// Limit to first body to avoid overly long responses with duplicate content
-			resp = bodies[0]
+			resp = strings.Join(bodies, "\n---\n")
 		}
 
 		respLog.RespPrompt = &resp
