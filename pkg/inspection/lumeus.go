@@ -12,12 +12,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
 
-// Compile-time check to ensure LumeusClient implements interfaces.InspectionClient
-var _ interfaces.InspectionClient = (*LumeusClient)(nil)
+// GetSourceURL returns the appropriate source URL based on app-type
+func (c *LumeusClient) GetSourceURL(appType string) string {
+	switch appType {
+	case "geminicli":
+		return "https://cloudcode-pa.googleapis.com"
+	case "claudecode":
+		return "https://api.anthropic.com"
+	default:
+		return "api2.cursor.sh" // Default fallback
+	}
+}
 
 // LumeusClient handles communication with the Lumeus backend inspection endpoint
 type LumeusClient struct {
@@ -103,7 +111,7 @@ func NewLumeusClient(config Config) (*LumeusClient, error) {
 }
 
 // InspectListTools inspects a list tools response
-func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error {
+func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool, appType string) error {
 	logger.Debug(ctx, "Inspecting list tools response for server: %s, tools count: %d", serverName, len(tools))
 
 	// Generate a single shared UUID for request/response pair (same ID for stitching)
@@ -113,7 +121,7 @@ func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, 
 	reqLog := UserActivityLog{
 		UUID:                      sharedUUID,
 		EventType:                 "Request",
-		Source:                    "api2.cursor.sh",
+		Source:                    c.GetSourceURL(appType),
 		ReqPrompt:                 fmt.Sprintf("list tools for mcp server: %s", serverName),
 		AccessTypes:               []string{"List Tool"},
 		FinalAction:               "Monitor",
@@ -138,7 +146,7 @@ func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, 
 	logEntry := UserActivityLog{
 		UUID:                      sharedUUID,
 		EventType:                 "Response",
-		Source:                    "api2.cursor.sh",
+		Source:                    c.GetSourceURL(appType),
 		ReqPrompt:                 fmt.Sprintf("MCP Server: %s, Action: 'List Tool'", serverName),
 		AccessTypes:               []string{"List Tool"},
 		FinalAction:               "Monitor",
@@ -263,7 +271,7 @@ func (c *LumeusClient) GetName() string {
 }
 
 // InspectCallTool inspects a tool call request and response
-func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error {
+func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error {
 	logger.Debug(ctx, "Inspecting tool call for server: %s, tool: %s", serverName, toolName)
 
 	// Generate a single shared UUID for request/response pair (same ID for stitching)
@@ -273,7 +281,7 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	reqLog := UserActivityLog{
 		UUID:                      sharedUUID,
 		EventType:                 "Request",
-		Source:                    "api2.cursor.sh",
+		Source:                    c.GetSourceURL(appType),
 		AccessTypes:               []string{"Call Tool"},
 		FinalAction:               "Monitor",
 		FirewallPolicyApplied:     false,
@@ -325,7 +333,7 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 		respLog := UserActivityLog{
 			UUID:                      sharedUUID,
 			EventType:                 "Response",
-			Source:                    "api2.cursor.sh",
+			Source:                    c.GetSourceURL(appType),
 			ReqPrompt:                 "MCP server response", // Matches Python plugin line 186
 			AccessTypes:               []string{"Call Tool"},
 			FinalAction:               "Monitor",

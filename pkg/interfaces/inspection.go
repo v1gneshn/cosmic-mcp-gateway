@@ -11,10 +11,10 @@ import (
 // InspectionClient represents the interface for inspection client operations
 type InspectionClient interface {
 	// InspectListTools inspects a list tools response
-	InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error
+	InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool, appType string) error
 
 	// InspectCallTool inspects a tool call request and response
-	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult) error
+	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error
 
 	// IsEnabled checks if inspection is enabled
 	IsEnabled() bool

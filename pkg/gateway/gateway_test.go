@@ -28,7 +28,7 @@ func TestMCPGatewayCreation(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
 
 	// Since echo doesn't implement MCP protocol, we expect connection to fail
 	if err == nil {
@@ -54,7 +54,7 @@ func TestMCPGatewayCreationWithInvalidServer(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
 
 	// Should fail because no servers can be connected (invalid transport)
 	if err == nil {
@@ -141,7 +141,7 @@ func TestGatewayWithEmptyServers(t *testing.T) {
 	servers := make(map[string]config.ServerConfig)
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers)
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
 
 	// Should fail because no servers are configured
 	if err == nil {
@@ -171,7 +171,7 @@ func TestGatewayName(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "my-test-gateway", servers)
+	gateway, err := NewMCPGateway(ctx, "my-test-gateway", servers, "")
 
 	// Should fail because echo doesn't implement MCP protocol
 	if err == nil {
@@ -270,7 +270,7 @@ func TestMCPGateway_registerAllTools_Success(t *testing.T) {
 		return len(mcpTools) == 2 &&
 			mcpTools[0].Name == "test_tool" &&
 			mcpTools[1].Name == "another_tool"
-	})).Return(nil)
+	}), "").Return(nil)
 
 	// Create mock MCP server for registration
 	mockMCPServer := &mockMCPServerForRegistration{}
@@ -319,7 +319,7 @@ func TestMCPGateway_registerAllTools_InspectionBlocked(t *testing.T) {
 	mockInspection.On("IsEnabled").Return(true)
 
 	// Set up inspection to block the tools
-	mockInspection.On("InspectListTools", ctx, "blocked-server", mock.AnythingOfType("[]*mcp.Tool")).
+	mockInspection.On("InspectListTools", ctx, "blocked-server", mock.AnythingOfType("[]*mcp.Tool"), "").
 		Return(inspection.ErrInspectionBlocked)
 
 	// Create mock MCP server for registration
@@ -448,7 +448,7 @@ func TestMCPGateway_registerAllTools_InspectionError(t *testing.T) {
 	mockInspection.On("IsEnabled").Return(true)
 
 	// Set up inspection to return a non-blocking error
-	mockInspection.On("InspectListTools", ctx, "test-server", mock.AnythingOfType("[]*mcp.Tool")).
+	mockInspection.On("InspectListTools", ctx, "test-server", mock.AnythingOfType("[]*mcp.Tool"), "").
 		Return(errors.New("inspection service unavailable"))
 
 	// Create mock MCP server for registration
@@ -508,7 +508,7 @@ func (g *MCPGateway) registerAllToolsWithMockServer(ctx context.Context, server 
 
 		// Inspect tools if inspection is enabled
 		if g.inspectionClient.IsEnabled() {
-			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools); err != nil {
+			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools, ""); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					continue // Skip this server due to inspection block
 				}

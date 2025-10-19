@@ -22,10 +22,11 @@ type MCPGateway struct {
 	name             string
 	outerGatewayName string // The name used when registering this gateway in mcp.json (for 60-char limit calculation)
 	inspectionClient inspection.Client
+	appType          string // Application type for inspection source URL determination
 }
 
 // NewMCPGateway creates a new MCP gateway instance
-func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig) (*MCPGateway, error) {
+func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig, appType string) (*MCPGateway, error) {
 	// Get outer gateway name for 60-char limit calculation (from env or use gateway name as default)
 	outerGatewayName := os.Getenv("MCP_OUTER_GATEWAY_NAME")
 	if outerGatewayName == "" {
@@ -37,6 +38,7 @@ func NewMCPGateway(ctx context.Context, name string, servers map[string]config.S
 		name:             name,
 		outerGatewayName: outerGatewayName,
 		inspectionClient: inspection.NewClientFromEnv(),
+		appType:          appType,
 	}
 
 	logger.Info(ctx, "Initializing MCP Gateway '%s' (outer name: '%s') with %d backend servers", name, outerGatewayName, len(servers))
@@ -132,7 +134,7 @@ func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) e
 		// Inspect tools if inspection is enabled
 		if g.inspectionClient.IsEnabled() {
 			logger.Debug(ctx, "Inspecting tools from server: %s", serverName)
-			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools); err != nil {
+			if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "Tool listing blocked by inspection for server %s, skipping registration", serverName)
 					continue // Skip this server due to inspection block
@@ -201,7 +203,7 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 
 		// Pre-call inspection/logging (Request event), mirroring Python plugin behavior
 		if g.inspectionClient.IsEnabled() {
-			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil); err != nil {
+			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
 					// Return a shaped response with exact blocking text expected by detectors
@@ -244,7 +246,7 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 
 		// Post-call inspection/logging (Response event)
 		if g.inspectionClient.IsEnabled() {
-			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult); err != nil {
+			if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
 					// Overwrite response with expected blocking text

@@ -34,7 +34,7 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 		if callCount == 1 {
 			// First call should be Request event
 			assert.Equal(t, "Request", request.EventType)
-			assert.Equal(t, "api2.cursor.sh", request.Source)
+			assert.Equal(t, "api2.cursor.sh", request.Source) // Default app-type
 			assert.Contains(t, request.ReqPrompt, "test-server")
 			assert.Equal(t, []string{"List Tool"}, request.AccessTypes)
 			assert.Equal(t, "Monitor", request.FinalAction)
@@ -42,7 +42,7 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 		} else if callCount == 2 {
 			// Second call should be Response event with same UUID
 			assert.Equal(t, "Response", request.EventType)
-			assert.Equal(t, "api2.cursor.sh", request.Source)
+			assert.Equal(t, "api2.cursor.sh", request.Source) // Default app-type
 			assert.Contains(t, request.ReqPrompt, "test-server")
 			assert.Contains(t, request.ReqPrompt, "List Tool")
 			assert.NotNil(t, request.RespPrompt)
@@ -83,7 +83,7 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 
 	// Execute the test
 	ctx := context.Background()
-	err = client.InspectListTools(ctx, "test-server", tools)
+	err = client.InspectListTools(ctx, "test-server", tools, "")
 
 	// Assertions
 	assert.NoError(t, err)
@@ -123,7 +123,7 @@ func TestLumeusClient_InspectListTools_Blocked(t *testing.T) {
 
 	// Execute the test
 	ctx := context.Background()
-	err = client.InspectListTools(ctx, "blocked-server", tools)
+	err = client.InspectListTools(ctx, "blocked-server", tools, "")
 
 	// Assertions
 	assert.Equal(t, ErrInspectionBlocked, err)
@@ -163,10 +163,48 @@ func TestLumeusClient_InspectListTools_ServerError(t *testing.T) {
 
 	// Execute the test
 	ctx := context.Background()
-	err = client.InspectListTools(ctx, "test-server", tools)
+	err = client.InspectListTools(ctx, "test-server", tools, "")
 
 	// Assertions - 500 errors should not block the operation
 	assert.NoError(t, err)
+}
+
+func TestLumeusClient_GetSourceURL(t *testing.T) {
+	client := &LumeusClient{}
+
+	tests := []struct {
+		name     string
+		appType  string
+		expected string
+	}{
+		{
+			name:     "geminicli app type",
+			appType:  "geminicli",
+			expected: "https://cloudcode-pa.googleapis.com",
+		},
+		{
+			name:     "claudecode app type",
+			appType:  "claudecode",
+			expected: "https://api.anthropic.com",
+		},
+		{
+			name:     "unknown app type",
+			appType:  "unknown",
+			expected: "api2.cursor.sh",
+		},
+		{
+			name:     "empty app type",
+			appType:  "",
+			expected: "api2.cursor.sh",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := client.GetSourceURL(tt.appType)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
 }
 
 func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
@@ -235,7 +273,7 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 
 	// Execute the test
 	ctx := context.Background()
-	err = client.InspectCallTool(ctx, "test-server", "test_tool", request, response)
+	err = client.InspectCallTool(ctx, "test-server", "test_tool", request, response, "")
 
 	// Assertions
 	assert.NoError(t, err)

@@ -27,6 +27,7 @@ func main() {
 		configFile  = flag.String("config", "mcp.json", "Path to MCP configuration file")
 		mcpJsonPath = flag.String("mcp-json-path", "", "Path to MCP JSON configuration file (for gateway mode)")
 		gatewayName = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in mcp.json")
+		appType     = flag.String("app-type", "", "Application type to determine proxy URL (optional)")
 		showVersion = flag.Bool("version", false, "Show version information")
 		debug       = flag.Bool("debug", false, "Enable debug logging")
 		logFile     = flag.String("log-file", "", "Path to log file")
@@ -99,12 +100,12 @@ func main() {
 	// Determine mode of operation
 	if *mcpJsonPath != "" || len(os.Args) > 1 && !*listOnly {
 		// Gateway mode - run as MCP server
-		if err := runGatewayMode(ctx, cfg, *gatewayName); err != nil {
+		if err := runGatewayMode(ctx, cfg, *gatewayName, *appType); err != nil {
 			logger.Fatal(ctx, "Gateway mode failed: %v", err)
 		}
 	} else {
 		// Client mode - list tools from servers
-		if err := runClientMode(ctx, cfg); err != nil {
+		if err := runClientMode(ctx, cfg, *appType); err != nil {
 			logger.Fatal(ctx, "Client mode failed: %v", err)
 		}
 	}
@@ -113,7 +114,7 @@ func main() {
 }
 
 // runGatewayMode runs the application as an MCP gateway server
-func runGatewayMode(ctx context.Context, cfg *config.MCPConfig, gatewayName string) error {
+func runGatewayMode(ctx context.Context, cfg *config.MCPConfig, gatewayName string, appType string) error {
 	logger.Info(ctx, "Running in Gateway Mode")
 
 	// Extract servers from gateway configuration
@@ -125,7 +126,7 @@ func runGatewayMode(ctx context.Context, cfg *config.MCPConfig, gatewayName stri
 	logger.Info(ctx, "Gateway mode: loaded %d backend servers from configuration", len(servers))
 
 	// Create and run the gateway
-	gateway, err := gateway.NewMCPGateway(ctx, gatewayName, servers)
+	gateway, err := gateway.NewMCPGateway(ctx, gatewayName, servers, appType)
 	if err != nil {
 		return fmt.Errorf("failed to create gateway: %w", err)
 	}
@@ -139,7 +140,7 @@ func runGatewayMode(ctx context.Context, cfg *config.MCPConfig, gatewayName stri
 }
 
 // runClientMode runs the application in client mode (list tools from servers)
-func runClientMode(ctx context.Context, cfg *config.MCPConfig) error {
+func runClientMode(ctx context.Context, cfg *config.MCPConfig, appType string) error {
 	logger.Info(ctx, "Running in Client Mode")
 
 	var totalTools int
@@ -148,7 +149,7 @@ func runClientMode(ctx context.Context, cfg *config.MCPConfig) error {
 			logger.Info(ctx, "Processing gateway: %s with %d servers", gatewayName, len(gatewayConfig.Servers))
 
 			for serverName, serverConfig := range gatewayConfig.Servers {
-				if err := connectAndListTools(ctx, serverName, serverConfig); err != nil {
+				if err := connectAndListTools(ctx, serverName, serverConfig, appType); err != nil {
 					logger.Error(ctx, "Error with server %s: %v", serverName, err)
 				} else {
 					totalTools++
@@ -165,7 +166,7 @@ func runClientMode(ctx context.Context, cfg *config.MCPConfig) error {
 }
 
 // connectAndListTools connects to a server and lists its tools (client mode)
-func connectAndListTools(ctx context.Context, serverName string, serverConfig config.ServerConfig) error {
+func connectAndListTools(ctx context.Context, serverName string, serverConfig config.ServerConfig, appType string) error {
 	logger.Info(ctx, "Connecting to server %s", serverName)
 
 	mcpClient, err := client.New(ctx, serverName, serverConfig)

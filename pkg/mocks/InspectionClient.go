@@ -33,17 +33,17 @@ func (_m *InspectionClient) GetName() string {
 	return r0
 }
 
-// InspectCallTool provides a mock function with given fields: ctx, serverName, toolName, request, response
-func (_m *InspectionClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.ServerRequest[*mcp.CallToolParamsRaw], response *mcp.CallToolResult) error {
-	ret := _m.Called(ctx, serverName, toolName, request, response)
+// InspectCallTool provides a mock function with given fields: ctx, serverName, toolName, request, response, appType
+func (_m *InspectionClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.ServerRequest[*mcp.CallToolParamsRaw], response *mcp.CallToolResult, appType string) error {
+	ret := _m.Called(ctx, serverName, toolName, request, response, appType)
 
 	if len(ret) == 0 {
 		panic("no return value specified for InspectCallTool")
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string, *mcp.ServerRequest[*mcp.CallToolParamsRaw], *mcp.CallToolResult) error); ok {
-		r0 = rf(ctx, serverName, toolName, request, response)
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *mcp.ServerRequest[*mcp.CallToolParamsRaw], *mcp.CallToolResult, string) error); ok {
+		r0 = rf(ctx, serverName, toolName, request, response, appType)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -51,17 +51,17 @@ func (_m *InspectionClient) InspectCallTool(ctx context.Context, serverName stri
 	return r0
 }
 
-// InspectListTools provides a mock function with given fields: ctx, serverName, tools
-func (_m *InspectionClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool) error {
-	ret := _m.Called(ctx, serverName, tools)
+// InspectListTools provides a mock function with given fields: ctx, serverName, tools, appType
+func (_m *InspectionClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool, appType string) error {
+	ret := _m.Called(ctx, serverName, tools, appType)
 
 	if len(ret) == 0 {
 		panic("no return value specified for InspectListTools")
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, []*mcp.Tool) error); ok {
-		r0 = rf(ctx, serverName, tools)
+	if rf, ok := ret.Get(0).(func(context.Context, string, []*mcp.Tool, string) error); ok {
+		r0 = rf(ctx, serverName, tools, appType)
 	} else {
 		r0 = ret.Error(0)
 	}
