@@ -71,3 +71,4 @@ This implementation follows the Model Context Protocol specification for:
 - JSON-RPC 2.0 communication
 - Initialize handshake
 - Tool discovery via `tools/list` method
+- MCP Tool calls
