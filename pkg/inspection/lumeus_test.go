@@ -282,18 +282,11 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 func TestLumeusClient_IsEnabled(t *testing.T) {
 	tests := []struct {
 		name       string
-		envValue   string
 		configPort string
 		expected   bool
 	}{
 		{
-			name:     "enabled via environment",
-			envValue: "8080",
-			expected: true,
-		},
-		{
 			name:       "enabled via config",
-			envValue:   "9090",
 			configPort: "9090",
 			expected:   true,
 		},
@@ -305,11 +298,6 @@ func TestLumeusClient_IsEnabled(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Set up environment
-			if tt.envValue != "" {
-				t.Setenv("LUMEUS_CALLBACK_PORT", tt.envValue)
-			}
-
 			// Create config
 			config := Config{
 				Enabled:  true,

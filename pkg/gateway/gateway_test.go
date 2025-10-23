@@ -28,7 +28,7 @@ func TestMCPGatewayCreation(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "", "api2.cursor.sh")
 
 	// Since echo doesn't implement MCP protocol, we expect connection to fail
 	if err == nil {
@@ -54,7 +54,7 @@ func TestMCPGatewayCreationWithInvalidServer(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "", "api2.cursor.sh")
 
 	// Should fail because no servers can be connected (invalid transport)
 	if err == nil {
@@ -141,7 +141,7 @@ func TestGatewayWithEmptyServers(t *testing.T) {
 	servers := make(map[string]config.ServerConfig)
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "")
+	gateway, err := NewMCPGateway(ctx, "test-gateway", servers, "", "api2.cursor.sh")
 
 	// Should fail because no servers are configured
 	if err == nil {
@@ -171,7 +171,7 @@ func TestGatewayName(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	gateway, err := NewMCPGateway(ctx, "my-test-gateway", servers, "")
+	gateway, err := NewMCPGateway(ctx, "my-test-gateway", servers, "", "api2.cursor.sh")
 
 	// Should fail because echo doesn't implement MCP protocol
 	if err == nil {

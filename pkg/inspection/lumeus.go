@@ -32,6 +32,7 @@ type LumeusClient struct {
 	baseURL    string
 	httpClient *http.Client
 	hostname   string
+	port       string // Store the port to check if inspection is enabled
 }
 
 // UserActivityLog represents the structure expected by the backend endpoint
@@ -80,14 +81,10 @@ type InspectionResponse struct {
 
 // NewLumeusClient creates a new Lumeus inspection client
 func NewLumeusClient(config Config) (*LumeusClient, error) {
-	// Get callback port from environment variable or config
-	port := os.Getenv("LUMEUS_CALLBACK_PORT")
-	if port == "" {
-		if portVal, ok := config.Settings["port"].(string); ok {
-			port = portVal
-		} else {
-			port = "8080"
-		}
+	// Get callback port from config settings
+	port := ""
+	if portVal, ok := config.Settings["port"].(string); ok {
+		port = portVal
 	}
 
 	// Get hostname
@@ -96,9 +93,12 @@ func NewLumeusClient(config Config) (*LumeusClient, error) {
 		hostname = "unknown"
 	}
 
-	baseURL := fmt.Sprintf("http://localhost:%s", port)
+	// Determine baseURL: prioritize config override, then fall back to port-based URL
+	var baseURL string
 	if urlVal, ok := config.Settings["base_url"].(string); ok {
 		baseURL = urlVal
+	} else if port != "" {
+		baseURL = fmt.Sprintf("http://localhost:%s", port)
 	}
 
 	return &LumeusClient{
@@ -107,6 +107,7 @@ func NewLumeusClient(config Config) (*LumeusClient, error) {
 			Timeout: 5 * time.Second,
 		},
 		hostname: hostname,
+		port:     port,
 	}, nil
 }
 
@@ -262,7 +263,7 @@ func (c *LumeusClient) sendInspectionRequest(ctx context.Context, log UserActivi
 
 // IsEnabled checks if inspection is enabled (callback port is set)
 func (c *LumeusClient) IsEnabled() bool {
-	return os.Getenv("LUMEUS_CALLBACK_PORT") != ""
+	return c.port != ""
 }
 
 // GetName returns the name of this inspection client

@@ -26,7 +26,7 @@ type MCPGateway struct {
 }
 
 // NewMCPGateway creates a new MCP gateway instance
-func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig, appType string) (*MCPGateway, error) {
+func NewMCPGateway(ctx context.Context, name string, servers map[string]config.ServerConfig, callbackPort string, appType string) (*MCPGateway, error) {
 	// Get outer gateway name for 60-char limit calculation (from env or use gateway name as default)
 	outerGatewayName := os.Getenv("MCP_OUTER_GATEWAY_NAME")
 	if outerGatewayName == "" {
@@ -37,7 +37,7 @@ func NewMCPGateway(ctx context.Context, name string, servers map[string]config.S
 		servers:          make(map[string]interfaces.MCPServer),
 		name:             name,
 		outerGatewayName: outerGatewayName,
-		inspectionClient: inspection.NewClientFromEnv(),
+		inspectionClient: inspection.NewClientWithPort(ctx, callbackPort),
 		appType:          appType,
 	}
 

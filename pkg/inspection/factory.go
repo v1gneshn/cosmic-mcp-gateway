@@ -15,13 +15,17 @@ func NewClient(config Config) (Client, error) {
 }
 
 // NewClientFromEnv creates an inspection client from environment variables
+// Deprecated: Use NewClientWithPort instead
 func NewClientFromEnv() Client {
-	ctx := context.Background()
 	port := os.Getenv("LUMEUS_CALLBACK_PORT")
+	return NewClientWithPort(context.Background(), port)
+}
 
+// NewClientWithPort creates an inspection client with the specified callback port
+// If port is empty, a no-op client is returned
+func NewClientWithPort(ctx context.Context, port string) Client {
 	logger.Debug(ctx, "=== INSPECTION CLIENT FACTORY ===")
-	logger.Debug(ctx, "Checking environment for inspection configuration")
-	logger.Debug(ctx, "LUMEUS_CALLBACK_PORT: '%s'", port)
+	logger.Debug(ctx, "Creating inspection client with callback port: '%s'", port)
 
 	// Check if Lumeus inspection is enabled
 	if port != "" {
