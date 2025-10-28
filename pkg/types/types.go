@@ -51,3 +51,50 @@ type CallToolResult struct {
 	Content []mcp.Content `json:"content"`
 	IsError bool          `json:"isError,omitempty"`
 }
+
+// Resource types
+type ListResourcesResult struct {
+	Resources []Resource `json:"resources"`
+}
+
+type Resource struct {
+	URI         string `json:"uri"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	MIMEType    string `json:"mimeType,omitempty"`
+}
+
+type ReadResourceRequest struct {
+	URI string `json:"uri"`
+}
+
+type ReadResourceResult struct {
+	Contents []*mcp.ResourceContents `json:"contents"`
+}
+
+// Prompt types
+type ListPromptsResult struct {
+	Prompts []Prompt `json:"prompts"`
+}
+
+type Prompt struct {
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitempty"`
+	Arguments   []PromptArgument `json:"arguments,omitempty"`
+}
+
+type PromptArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+type GetPromptRequest struct {
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments,omitempty"`
+}
+
+type GetPromptResult struct {
+	Description string               `json:"description,omitempty"`
+	Messages    []*mcp.PromptMessage `json:"messages"`
+}

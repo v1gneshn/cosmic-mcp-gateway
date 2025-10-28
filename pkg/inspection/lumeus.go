@@ -369,6 +369,166 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	return nil
 }
 
+// InspectListResources inspects a list resources response
+func (c *LumeusClient) InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error {
+	logger.Debug(ctx, "Inspecting list resources for server: %s", serverName)
+
+	// Generate a single shared UUID for request/response pair
+	sharedUUID := uuid.New().String()
+
+	// First, send the request log
+	reqLog := UserActivityLog{
+		UUID:                      sharedUUID,
+		EventType:                 "Request",
+		Source:                    c.GetSourceURL(appType),
+		ReqPrompt:                 fmt.Sprintf("list resources for mcp server: %s", serverName),
+		AccessTypes:               []string{"List Resources"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+		// If explicitly blocked, propagate to caller
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource listing blocked for %s", serverName)
+			return err
+		}
+		// Non-blocking errors should not stop the flow
+		logger.Warn(ctx, "List resources request inspection error for server %s: %v", serverName, err)
+	}
+
+	// Then, send a 'Response' style log including the discovered resources
+	logEntry := UserActivityLog{
+		UUID:                      sharedUUID,
+		EventType:                 "Response",
+		Source:                    c.GetSourceURL(appType),
+		ReqPrompt:                 fmt.Sprintf("MCP Server: %s, Action: 'List Resources'", serverName),
+		AccessTypes:               []string{"List Resources"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	// Format all resources into resp_prompt
+	var respPrompt string
+	for _, resource := range resources {
+		respPrompt += c.formatResourceForInspection(resource)
+	}
+	logEntry.RespPrompt = &respPrompt
+
+	// Send inspection request (single log payload)
+	return c.sendInspectionRequest(ctx, logEntry)
+}
+
+// formatResourceForInspection formats a single resource for inspection
+func (c *LumeusClient) formatResourceForInspection(resource *mcp.Resource) string {
+	result := fmt.Sprintf("Resource: %s\n", resource.Name)
+
+	if resource.Description != "" {
+		result += fmt.Sprintf("Description: %s\n", resource.Description)
+	}
+
+	if resource.MIMEType != "" {
+		result += fmt.Sprintf("MIME Type: %s\n", resource.MIMEType)
+	}
+
+	result += fmt.Sprintf("URI: %s\n", resource.URI)
+	result += "\n"
+	return result
+}
+
+// InspectReadResource inspects a read resource request and response
+func (c *LumeusClient) InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error {
+	logger.Debug(ctx, "Inspecting read resource for server: %s, URI: %s", serverName, resourceURI)
+
+	// Generate a single shared UUID for request/response pair
+	sharedUUID := uuid.New().String()
+
+	// First, send the request log
+	reqLog := UserActivityLog{
+		UUID:                      sharedUUID,
+		EventType:                 "Request",
+		Source:                    c.GetSourceURL(appType),
+		AccessTypes:               []string{"Read Resource"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	// Format request prompt
+	reqPrompt := fmt.Sprintf("MCP Server : %s\nResource URI : %s", serverName, resourceURI)
+	reqLog.ReqPrompt = reqPrompt
+
+	// Send request log
+	if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Read resource blocked for %s/%s", serverName, resourceURI)
+			return err
+		}
+		logger.Warn(ctx, "Read resource request inspection error for %s/%s: %v", serverName, resourceURI, err)
+	}
+
+	// Then send response log if response is present
+	if response != nil {
+		respLog := UserActivityLog{
+			UUID:                      sharedUUID,
+			EventType:                 "Response",
+			Source:                    c.GetSourceURL(appType),
+			ReqPrompt:                 "MCP resource response",
+			AccessTypes:               []string{"Read Resource"},
+			FinalAction:               "Monitor",
+			FirewallPolicyApplied:     false,
+			Host:                      c.hostname,
+			MCPServer:                 serverName,
+			ActivityAdditionalDetails: []interface{}{},
+			Detections:                []string{},
+		}
+
+		// Extract resource content (text from the resource body)
+		resp := ""
+		if len(response.Contents) > 0 {
+			// Concatenate all resource contents
+			var contentParts []string
+			for _, content := range response.Contents {
+				if content.Text != "" {
+					contentParts = append(contentParts, content.Text)
+				}
+			}
+			if len(contentParts) > 0 {
+				resp = strings.Join(contentParts, "\n---\n")
+			}
+		}
+
+		if resp == "" {
+			resp = "Empty resource content"
+		}
+
+		respLog.RespPrompt = &resp
+
+		// Send response log
+		if err := c.sendInspectionRequest(ctx, respLog); err != nil {
+			if err == ErrInspectionBlocked {
+				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, resourceURI)
+				return err
+			}
+			logger.Warn(ctx, "Read resource response inspection error for %s/%s: %v", serverName, resourceURI, err)
+		}
+	}
+
+	logger.Debug(ctx, "=== LUMEUS RESOURCE READ INSPECTION END ===")
+	return nil
+}
+
 // extractBodyContentFromResponse directly extracts body content from MCP response.
 // Optimized for minimal latency with deduplication.
 func extractBodyContentFromResponse(response *mcp.CallToolResult) []string {

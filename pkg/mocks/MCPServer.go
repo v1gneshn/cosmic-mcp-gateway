@@ -63,6 +63,36 @@ func (_m *MCPServer) Close() error {
 	return r0
 }
 
+// GetPrompt provides a mock function with given fields: ctx, request
+func (_m *MCPServer) GetPrompt(ctx context.Context, request types.GetPromptRequest) (*types.GetPromptResult, error) {
+	ret := _m.Called(ctx, request)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPrompt")
+	}
+
+	var r0 *types.GetPromptResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, types.GetPromptRequest) (*types.GetPromptResult, error)); ok {
+		return rf(ctx, request)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, types.GetPromptRequest) *types.GetPromptResult); ok {
+		r0 = rf(ctx, request)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*types.GetPromptResult)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, types.GetPromptRequest) error); ok {
+		r1 = rf(ctx, request)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // Initialize provides a mock function with given fields: ctx
 func (_m *MCPServer) Initialize(ctx context.Context) error {
 	ret := _m.Called(ctx)
@@ -79,6 +109,66 @@ func (_m *MCPServer) Initialize(ctx context.Context) error {
 	}
 
 	return r0
+}
+
+// ListPrompts provides a mock function with given fields: ctx
+func (_m *MCPServer) ListPrompts(ctx context.Context) ([]types.Prompt, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListPrompts")
+	}
+
+	var r0 []types.Prompt
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) ([]types.Prompt, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) []types.Prompt); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]types.Prompt)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ListResources provides a mock function with given fields: ctx
+func (_m *MCPServer) ListResources(ctx context.Context) ([]types.Resource, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListResources")
+	}
+
+	var r0 []types.Resource
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) ([]types.Resource, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) []types.Resource); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]types.Resource)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // ListTools provides a mock function with given fields: ctx
@@ -127,6 +217,36 @@ func (_m *MCPServer) Name() string {
 	}
 
 	return r0
+}
+
+// ReadResource provides a mock function with given fields: ctx, request
+func (_m *MCPServer) ReadResource(ctx context.Context, request types.ReadResourceRequest) (*types.ReadResourceResult, error) {
+	ret := _m.Called(ctx, request)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReadResource")
+	}
+
+	var r0 *types.ReadResourceResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, types.ReadResourceRequest) (*types.ReadResourceResult, error)); ok {
+		return rf(ctx, request)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, types.ReadResourceRequest) *types.ReadResourceResult); ok {
+		r0 = rf(ctx, request)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*types.ReadResourceResult)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, types.ReadResourceRequest) error); ok {
+		r1 = rf(ctx, request)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // NewMCPServer creates a new instance of MCPServer. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.

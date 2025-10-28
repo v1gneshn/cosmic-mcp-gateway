@@ -227,6 +227,105 @@ func (c *MCPClient) CallTool(ctx context.Context, request types.CallToolRequest)
 	return result, nil
 }
 
+func (c *MCPClient) ListResources(ctx context.Context) ([]types.Resource, error) {
+	logger.Debug(ctx, "Listing resources for %s", c.name)
+
+	response, err := c.session.ListResources(ctx, &mcp.ListResourcesParams{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list resources: %w", err)
+	}
+
+	resources := make([]types.Resource, 0, len(response.Resources))
+	for _, res := range response.Resources {
+		resource := types.Resource{
+			URI:         res.URI,
+			Name:        res.Name,
+			Description: res.Description,
+			MIMEType:    res.MIMEType,
+		}
+		resources = append(resources, resource)
+	}
+
+	logger.Debug(ctx, "Found %d resources for %s", len(resources), c.name)
+	return resources, nil
+}
+
+func (c *MCPClient) ReadResource(ctx context.Context, request types.ReadResourceRequest) (*types.ReadResourceResult, error) {
+	logger.Debug(ctx, "Reading resource %s from server %s", request.URI, c.name)
+
+	response, err := c.session.ReadResource(ctx, &mcp.ReadResourceParams{
+		URI: request.URI,
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to read resource %s: %w", request.URI, err)
+	}
+
+	// Log what we received from the backend
+	logger.Debug(ctx, "Received %d contents from backend for %s", len(response.Contents), request.URI)
+	if len(response.Contents) > 0 {
+		logger.Debug(ctx, "First content: URI=%s, MIMEType=%s, Text length=%d",
+			response.Contents[0].URI, response.Contents[0].MIMEType, len(response.Contents[0].Text))
+	}
+
+	result := &types.ReadResourceResult{
+		Contents: response.Contents,
+	}
+
+	return result, nil
+}
+
+func (c *MCPClient) ListPrompts(ctx context.Context) ([]types.Prompt, error) {
+	logger.Debug(ctx, "Listing prompts for %s", c.name)
+
+	response, err := c.session.ListPrompts(ctx, &mcp.ListPromptsParams{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list prompts: %w", err)
+	}
+
+	prompts := make([]types.Prompt, 0, len(response.Prompts))
+	for _, p := range response.Prompts {
+		args := make([]types.PromptArgument, 0, len(p.Arguments))
+		for _, arg := range p.Arguments {
+			args = append(args, types.PromptArgument{
+				Name:        arg.Name,
+				Description: arg.Description,
+				Required:    arg.Required,
+			})
+		}
+
+		prompt := types.Prompt{
+			Name:        p.Name,
+			Description: p.Description,
+			Arguments:   args,
+		}
+		prompts = append(prompts, prompt)
+	}
+
+	logger.Debug(ctx, "Found %d prompts for %s", len(prompts), c.name)
+	return prompts, nil
+}
+
+func (c *MCPClient) GetPrompt(ctx context.Context, request types.GetPromptRequest) (*types.GetPromptResult, error) {
+	logger.Debug(ctx, "Getting prompt %s from server %s", request.Name, c.name)
+
+	response, err := c.session.GetPrompt(ctx, &mcp.GetPromptParams{
+		Name:      request.Name,
+		Arguments: request.Arguments,
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get prompt %s: %w", request.Name, err)
+	}
+
+	result := &types.GetPromptResult{
+		Description: response.Description,
+		Messages:    response.Messages,
+	}
+
+	return result, nil
+}
+
 func (c *MCPClient) Close() error {
 	logger.Debug(context.Background(), "Closing MCP client for %s", c.name)
 

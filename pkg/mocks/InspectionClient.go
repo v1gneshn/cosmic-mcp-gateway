@@ -51,6 +51,24 @@ func (_m *InspectionClient) InspectCallTool(ctx context.Context, serverName stri
 	return r0
 }
 
+// InspectListResources provides a mock function with given fields: ctx, serverName, resources, appType
+func (_m *InspectionClient) InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error {
+	ret := _m.Called(ctx, serverName, resources, appType)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InspectListResources")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, []*mcp.Resource, string) error); ok {
+		r0 = rf(ctx, serverName, resources, appType)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // InspectListTools provides a mock function with given fields: ctx, serverName, tools, appType
 func (_m *InspectionClient) InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool, appType string) error {
 	ret := _m.Called(ctx, serverName, tools, appType)
@@ -62,6 +80,24 @@ func (_m *InspectionClient) InspectListTools(ctx context.Context, serverName str
 	var r0 error
 	if rf, ok := ret.Get(0).(func(context.Context, string, []*mcp.Tool, string) error); ok {
 		r0 = rf(ctx, serverName, tools, appType)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// InspectReadResource provides a mock function with given fields: ctx, serverName, resourceURI, request, response, appType
+func (_m *InspectionClient) InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ServerRequest[*mcp.ReadResourceParams], response *mcp.ReadResourceResult, appType string) error {
+	ret := _m.Called(ctx, serverName, resourceURI, request, response, appType)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InspectReadResource")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *mcp.ServerRequest[*mcp.ReadResourceParams], *mcp.ReadResourceResult, string) error); ok {
+		r0 = rf(ctx, serverName, resourceURI, request, response, appType)
 	} else {
 		r0 = ret.Error(0)
 	}

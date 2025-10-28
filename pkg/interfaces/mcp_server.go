@@ -22,6 +22,18 @@ type MCPServer interface {
 	// CallTool calls a specific tool with the given request
 	CallTool(ctx context.Context, request types.CallToolRequest) (*types.CallToolResult, error)
 
+	// ListResources lists all available resources from the server
+	ListResources(ctx context.Context) ([]types.Resource, error)
+
+	// ReadResource reads a specific resource by URI
+	ReadResource(ctx context.Context, request types.ReadResourceRequest) (*types.ReadResourceResult, error)
+
+	// ListPrompts lists all available prompts from the server
+	ListPrompts(ctx context.Context) ([]types.Prompt, error)
+
+	// GetPrompt gets a specific prompt with arguments
+	GetPrompt(ctx context.Context, request types.GetPromptRequest) (*types.GetPromptResult, error)
+
 	// Close closes the server connection
 	Close() error
 }

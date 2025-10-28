@@ -21,6 +21,12 @@ type Client interface {
 	// InspectCallTool inspects a tool call request and response
 	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error
 
+	// InspectListResources inspects a list resources response
+	InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error
+
+	// InspectReadResource inspects a read resource request and response
+	InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error
+
 	// IsEnabled checks if inspection is enabled
 	IsEnabled() bool
 
@@ -81,6 +87,18 @@ func (n *NoOpClient) InspectListTools(ctx context.Context, serverName string, to
 // InspectCallTool implements Client interface (no-op)
 func (n *NoOpClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error {
 	logger.Debug(ctx, "NoOpClient: Skipping tool call inspection for server %s, tool %s", serverName, toolName)
+	return nil
+}
+
+// InspectListResources implements Client interface (no-op)
+func (n *NoOpClient) InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error {
+	logger.Debug(ctx, "NoOpClient: Skipping list resources inspection for server %s (%d resources)", serverName, len(resources))
+	return nil
+}
+
+// InspectReadResource implements Client interface (no-op)
+func (n *NoOpClient) InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error {
+	logger.Debug(ctx, "NoOpClient: Skipping read resource inspection for server %s, URI %s", serverName, resourceURI)
 	return nil
 }
 

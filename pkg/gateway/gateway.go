@@ -100,6 +100,16 @@ func (g *MCPGateway) RunStdio(ctx context.Context) error {
 		return fmt.Errorf("failed to register tools: %w", err)
 	}
 
+	// Register resources from all backend servers
+	if err := g.registerAllResources(ctx, server); err != nil {
+		return fmt.Errorf("failed to register resources: %w", err)
+	}
+
+	// Register prompts from all backend servers
+	if err := g.registerAllPrompts(ctx, server); err != nil {
+		return fmt.Errorf("failed to register prompts: %w", err)
+	}
+
 	// Run server over stdio
 	transport := &mcp.StdioTransport{}
 
@@ -256,6 +266,200 @@ func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHand
 				// Post-call errors should not fail the tool call path
 				logger.Warn(ctx, "Post-call inspection error for %s/%s: %v", serverName, toolName, err)
 			}
+		}
+
+		return mcpResult, nil
+	}
+}
+
+// registerAllResources discovers resources from all backend servers and registers them with the MCP server
+func (g *MCPGateway) registerAllResources(ctx context.Context, server *mcp.Server) error {
+	logger.Info(ctx, "Discovering and registering resources from backend servers")
+
+	for serverName, mcpClient := range g.servers {
+		logger.Debug(ctx, "Getting resources from server: %s", serverName)
+
+		resources, err := mcpClient.ListResources(ctx)
+		if err != nil {
+			logger.Error(ctx, "Failed to get resources from server %s: %v", serverName, err)
+			continue // Skip this server but continue with others
+		}
+
+		// Convert types.Resource to mcp.Resource for inspection
+		var mcpResources []*mcp.Resource
+		for _, res := range resources {
+			mcpResources = append(mcpResources, &mcp.Resource{
+				URI:         res.URI,
+				Name:        res.Name,
+				Description: res.Description,
+				MIMEType:    res.MIMEType,
+			})
+		}
+
+		// Inspect resources if inspection is enabled
+		if g.inspectionClient.IsEnabled() {
+			logger.Debug(ctx, "Inspecting resources from server: %s", serverName)
+			if err := g.inspectionClient.InspectListResources(ctx, serverName, mcpResources, g.appType); err != nil {
+				logger.Warn(ctx, "Resource listing inspection error for server %s: %v", serverName, err)
+				// Continue with registration despite inspection error
+			}
+		}
+
+		// Register each resource preserving original URI structure
+		for _, resource := range resources {
+			mcpResource := &mcp.Resource{
+				URI:         resource.URI,
+				Name:        fmt.Sprintf("[%s] %s", serverName, resource.Name),
+				Description: resource.Description,
+				MIMEType:    resource.MIMEType,
+			}
+
+			// Register resource with handler
+			server.AddResource(mcpResource, g.createResourceHandler(serverName, resource.URI))
+			logger.Debug(ctx, "Registered resource %s from server %s", resource.URI, serverName)
+		}
+
+		logger.Info(ctx, "Registered %d resources from server %s", len(resources), serverName)
+	}
+
+	return nil
+}
+
+// createResourceHandler creates a handler function for a specific resource on a specific server
+func (g *MCPGateway) createResourceHandler(serverName, resourceURI string) mcp.ResourceHandler {
+	return func(ctx context.Context, request *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		logger.Debug(ctx, "Handling resource read - Server: %s, Resource: %s", serverName, resourceURI)
+
+		// Find the appropriate backend server
+		mcpClient, exists := g.servers[serverName]
+		if !exists {
+			return nil, fmt.Errorf("server %s not found", serverName)
+		}
+
+		// Pre-read inspection/logging (Request event)
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectReadResource(ctx, serverName, resourceURI, request, nil, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource read blocked for %s/%s", serverName, resourceURI)
+					// Return empty result for blocked resource
+					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{}}, nil
+				}
+				logger.Warn(ctx, "Pre-read resource inspection error for %s/%s: %v", serverName, resourceURI, err)
+			}
+		}
+
+		// Create a request with the original resource URI (without server prefix)
+		backendRequest := types.ReadResourceRequest{
+			URI: resourceURI,
+		}
+
+		// Call the backend server
+		logger.Debug(ctx, "Reading resource from backend server %s: %s", serverName, resourceURI)
+		result, err := mcpClient.ReadResource(ctx, backendRequest)
+		if err != nil {
+			logger.Error(ctx, "Resource read failed for %s/%s: %v", serverName, resourceURI, err)
+			return nil, fmt.Errorf("resource read from %s failed: %w", serverName, err)
+		}
+
+		logger.Debug(ctx, "Resource read successful for %s/%s", serverName, resourceURI)
+
+		// Convert types.ReadResourceResult to mcp.ReadResourceResult
+		mcpResult := &mcp.ReadResourceResult{
+			Contents: result.Contents,
+		}
+
+		// Post-read inspection/logging (Response event)
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectReadResource(ctx, serverName, resourceURI, request, mcpResult, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource response blocked for %s/%s", serverName, resourceURI)
+					// Return empty result for blocked response
+					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{}}, nil
+				}
+				// Post-read errors should not fail the read path
+				logger.Warn(ctx, "Post-read resource inspection error for %s/%s: %v", serverName, resourceURI, err)
+			}
+		}
+
+		return mcpResult, nil
+	}
+}
+
+// registerAllPrompts discovers prompts from all backend servers and registers them with the MCP server
+func (g *MCPGateway) registerAllPrompts(ctx context.Context, server *mcp.Server) error {
+	logger.Info(ctx, "Discovering and registering prompts from backend servers")
+
+	for serverName, mcpClient := range g.servers {
+		logger.Debug(ctx, "Getting prompts from server: %s", serverName)
+
+		prompts, err := mcpClient.ListPrompts(ctx)
+		if err != nil {
+			logger.Error(ctx, "Failed to get prompts from server %s: %v", serverName, err)
+			continue // Skip this server but continue with others
+		}
+
+		// Register each prompt with server name prefix
+		for _, prompt := range prompts {
+			prefixedName := prefixToolName(serverName, prompt.Name) // Reuse tool naming convention
+
+			// Convert types.PromptArgument to mcp.PromptArgument
+			var mcpArgs []*mcp.PromptArgument
+			for _, arg := range prompt.Arguments {
+				mcpArgs = append(mcpArgs, &mcp.PromptArgument{
+					Name:        arg.Name,
+					Description: arg.Description,
+					Required:    arg.Required,
+				})
+			}
+
+			mcpPrompt := &mcp.Prompt{
+				Name:        prefixedName,
+				Description: fmt.Sprintf("[%s] %s", serverName, prompt.Description),
+				Arguments:   mcpArgs,
+			}
+
+			// Register prompt with handler
+			server.AddPrompt(mcpPrompt, g.createPromptHandler(serverName, prompt.Name))
+			logger.Debug(ctx, "Registered prompt %s from server %s as %s", prompt.Name, serverName, prefixedName)
+		}
+
+		logger.Info(ctx, "Registered %d prompts from server %s", len(prompts), serverName)
+	}
+
+	return nil
+}
+
+// createPromptHandler creates a handler function for a specific prompt on a specific server
+func (g *MCPGateway) createPromptHandler(serverName, promptName string) mcp.PromptHandler {
+	return func(ctx context.Context, request *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		logger.Debug(ctx, "Handling prompt get - Server: %s, Prompt: %s", serverName, promptName)
+
+		// Find the appropriate backend server
+		mcpClient, exists := g.servers[serverName]
+		if !exists {
+			return nil, fmt.Errorf("server %s not found", serverName)
+		}
+
+		// Create a request with the original prompt name (without server prefix)
+		backendRequest := types.GetPromptRequest{
+			Name:      promptName,
+			Arguments: request.Params.Arguments,
+		}
+
+		// Call the backend server
+		logger.Debug(ctx, "Getting prompt from backend server %s: %s", serverName, promptName)
+		result, err := mcpClient.GetPrompt(ctx, backendRequest)
+		if err != nil {
+			logger.Error(ctx, "Prompt get failed for %s/%s: %v", serverName, promptName, err)
+			return nil, fmt.Errorf("prompt get from %s failed: %w", serverName, err)
+		}
+
+		logger.Debug(ctx, "Prompt get successful for %s/%s", serverName, promptName)
+
+		// Convert types.GetPromptResult to mcp.GetPromptResult
+		mcpResult := &mcp.GetPromptResult{
+			Description: result.Description,
+			Messages:    result.Messages,
 		}
 
 		return mcpResult, nil
