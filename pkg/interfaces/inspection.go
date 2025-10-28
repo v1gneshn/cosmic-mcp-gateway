@@ -2,32 +2,7 @@ package interfaces
 
 import (
 	"context"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-//go:generate mockery --name=InspectionClient --output=../mocks --outpkg=mocks
-
-// InspectionClient represents the interface for inspection client operations
-type InspectionClient interface {
-	// InspectListTools inspects a list tools response
-	InspectListTools(ctx context.Context, serverName string, tools []*mcp.Tool, appType string) error
-
-	// InspectCallTool inspects a tool call request and response
-	InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error
-
-	// InspectListResources inspects a list resources response
-	InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error
-
-	// InspectReadResource inspects a read resource request and response
-	InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error
-
-	// IsEnabled checks if inspection is enabled
-	IsEnabled() bool
-
-	// GetName returns the name of the inspection client
-	GetName() string
-}
 
 //go:generate mockery --name=LumeusAPI --output=../mocks --outpkg=mocks
 

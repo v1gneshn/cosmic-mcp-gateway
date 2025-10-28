@@ -13,6 +13,8 @@ var (
 	ErrInspectionBlocked = errors.New("inspection blocked by security policy")
 )
 
+//go:generate mockery --name=Client --output=../mocks --outpkg=mocks
+
 // Client defines the interface for inspection clients
 type Client interface {
 	// InspectListTools inspects a list tools response
@@ -26,6 +28,12 @@ type Client interface {
 
 	// InspectReadResource inspects a read resource request and response
 	InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error
+
+	// InspectListPrompts inspects a list prompts response
+	InspectListPrompts(ctx context.Context, serverName string, prompts []*mcp.Prompt, appType string) error
+
+	// InspectGetPrompt inspects a get prompt request and response
+	InspectGetPrompt(ctx context.Context, serverName string, promptName string, request *mcp.GetPromptRequest, response *mcp.GetPromptResult, appType string) error
 
 	// IsEnabled checks if inspection is enabled
 	IsEnabled() bool
@@ -99,6 +107,18 @@ func (n *NoOpClient) InspectListResources(ctx context.Context, serverName string
 // InspectReadResource implements Client interface (no-op)
 func (n *NoOpClient) InspectReadResource(ctx context.Context, serverName string, resourceURI string, request *mcp.ReadResourceRequest, response *mcp.ReadResourceResult, appType string) error {
 	logger.Debug(ctx, "NoOpClient: Skipping read resource inspection for server %s, URI %s", serverName, resourceURI)
+	return nil
+}
+
+// InspectListPrompts implements Client interface (no-op)
+func (n *NoOpClient) InspectListPrompts(ctx context.Context, serverName string, prompts []*mcp.Prompt, appType string) error {
+	logger.Debug(ctx, "NoOpClient: Skipping list prompts inspection for server %s (%d prompts)", serverName, len(prompts))
+	return nil
+}
+
+// InspectGetPrompt implements Client interface (no-op)
+func (n *NoOpClient) InspectGetPrompt(ctx context.Context, serverName string, promptName string, request *mcp.GetPromptRequest, response *mcp.GetPromptResult, appType string) error {
+	logger.Debug(ctx, "NoOpClient: Skipping get prompt inspection for server %s, prompt %s", serverName, promptName)
 	return nil
 }
 

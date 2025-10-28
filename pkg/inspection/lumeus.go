@@ -417,10 +417,11 @@ func (c *LumeusClient) InspectListResources(ctx context.Context, serverName stri
 	}
 
 	// Format all resources into resp_prompt
-	var respPrompt string
+	var sb strings.Builder
 	for _, resource := range resources {
-		respPrompt += c.formatResourceForInspection(resource)
+		sb.WriteString(c.formatResourceForInspection(resource))
 	}
+	respPrompt := sb.String()
 	logEntry.RespPrompt = &respPrompt
 
 	// Send inspection request (single log payload)
@@ -429,19 +430,19 @@ func (c *LumeusClient) InspectListResources(ctx context.Context, serverName stri
 
 // formatResourceForInspection formats a single resource for inspection
 func (c *LumeusClient) formatResourceForInspection(resource *mcp.Resource) string {
-	result := fmt.Sprintf("Resource: %s\n", resource.Name)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Resource: %s\n", resource.Name)
 
 	if resource.Description != "" {
-		result += fmt.Sprintf("Description: %s\n", resource.Description)
+		fmt.Fprintf(&sb, "Description: %s\n", resource.Description)
 	}
 
 	if resource.MIMEType != "" {
-		result += fmt.Sprintf("MIME Type: %s\n", resource.MIMEType)
+		fmt.Fprintf(&sb, "MIME Type: %s\n", resource.MIMEType)
 	}
 
-	result += fmt.Sprintf("URI: %s\n", resource.URI)
-	result += "\n"
-	return result
+	fmt.Fprintf(&sb, "URI: %s\n\n", resource.URI)
+	return sb.String()
 }
 
 // InspectReadResource inspects a read resource request and response
@@ -526,6 +527,173 @@ func (c *LumeusClient) InspectReadResource(ctx context.Context, serverName strin
 	}
 
 	logger.Debug(ctx, "=== LUMEUS RESOURCE READ INSPECTION END ===")
+	return nil
+}
+
+// InspectListPrompts inspects a list prompts response
+func (c *LumeusClient) InspectListPrompts(ctx context.Context, serverName string, prompts []*mcp.Prompt, appType string) error {
+	logger.Debug(ctx, "Inspecting list prompts for server: %s", serverName)
+
+	// Generate a single shared UUID for request/response pair
+	sharedUUID := uuid.New().String()
+
+	// First, send the request log
+	reqLog := UserActivityLog{
+		UUID:                      sharedUUID,
+		EventType:                 "Request",
+		Source:                    c.GetSourceURL(appType),
+		ReqPrompt:                 fmt.Sprintf("list prompts for mcp server: %s", serverName),
+		AccessTypes:               []string{"List Prompts"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+		// If explicitly blocked, propagate to caller
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt listing blocked for %s", serverName)
+			return err
+		}
+		// Non-blocking errors should not stop the flow
+		logger.Warn(ctx, "List prompts request inspection error for server %s: %v", serverName, err)
+	}
+
+	// Then, send a 'Response' style log including the discovered prompts
+	logEntry := UserActivityLog{
+		UUID:                      sharedUUID,
+		EventType:                 "Response",
+		Source:                    c.GetSourceURL(appType),
+		ReqPrompt:                 fmt.Sprintf("MCP Server: %s, Action: 'List Prompts'", serverName),
+		AccessTypes:               []string{"List Prompts"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	// Format all prompts into resp_prompt
+	var respPrompt string
+	for _, prompt := range prompts {
+		respPrompt += c.formatPromptForInspection(prompt)
+	}
+	logEntry.RespPrompt = &respPrompt
+
+	// Send inspection request (single log payload)
+	return c.sendInspectionRequest(ctx, logEntry)
+}
+
+// formatPromptForInspection formats a single prompt for inspection
+func (c *LumeusClient) formatPromptForInspection(prompt *mcp.Prompt) string {
+	result := fmt.Sprintf("Prompt: %s\n", prompt.Name)
+
+	if prompt.Description != "" {
+		result += fmt.Sprintf("Description: %s\n", prompt.Description)
+	}
+
+	if len(prompt.Arguments) > 0 {
+		var argNames []string
+		for _, arg := range prompt.Arguments {
+			argName := arg.Name
+			if arg.Required {
+				argName += " (required)"
+			}
+			argNames = append(argNames, argName)
+		}
+		result += fmt.Sprintf("Arguments: %s\n", strings.Join(argNames, ", "))
+	}
+
+	result += "\n"
+	return result
+}
+
+// InspectGetPrompt inspects a get prompt request and response
+func (c *LumeusClient) InspectGetPrompt(ctx context.Context, serverName string, promptName string, request *mcp.GetPromptRequest, response *mcp.GetPromptResult, appType string) error {
+	logger.Debug(ctx, "Inspecting get prompt for server: %s, prompt: %s", serverName, promptName)
+	logger.Debug(ctx, "=== LUMEUS PROMPT GET INSPECTION START ===")
+
+	// Generate UUID for this inspection event
+	eventUUID := uuid.New().String()
+
+	// Always send request log
+	reqLog := UserActivityLog{
+		UUID:                      eventUUID,
+		EventType:                 "Request",
+		Source:                    c.GetSourceURL(appType),
+		ReqPrompt:                 fmt.Sprintf("MCP Server: %s, Action: 'Get Prompt', Prompt: %s", serverName, promptName),
+		AccessTypes:               []string{"Get Prompt"},
+		FinalAction:               "Monitor",
+		FirewallPolicyApplied:     false,
+		Host:                      c.hostname,
+		MCPServer:                 serverName,
+		ActivityAdditionalDetails: []interface{}{},
+		Detections:                []string{},
+	}
+
+	if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Request blocked for %s/%s", serverName, promptName)
+			return err
+		}
+		logger.Warn(ctx, "Get prompt request inspection error for %s/%s: %v", serverName, promptName, err)
+	}
+
+	// Send response log if response is provided
+	if response != nil {
+		respLog := UserActivityLog{
+			UUID:                      eventUUID,
+			EventType:                 "Response",
+			Source:                    c.GetSourceURL(appType),
+			ReqPrompt:                 fmt.Sprintf("MCP Server: %s, Action: 'Get Prompt', Prompt: %s", serverName, promptName),
+			AccessTypes:               []string{"Get Prompt"},
+			FinalAction:               "Monitor",
+			FirewallPolicyApplied:     false,
+			Host:                      c.hostname,
+			MCPServer:                 serverName,
+			ActivityAdditionalDetails: []interface{}{},
+			Detections:                []string{},
+		}
+
+		// Extract prompt messages content
+		resp := ""
+		if len(response.Messages) > 0 {
+			var messageParts []string
+			for _, msg := range response.Messages {
+				msgStr := fmt.Sprintf("Role: %s", msg.Role)
+
+				// Try to extract text from content (could be TextContent or other types)
+				if textContent, ok := msg.Content.(*mcp.TextContent); ok && textContent != nil {
+					if textContent.Text != "" {
+						msgStr += fmt.Sprintf("\nContent: %s", textContent.Text)
+					}
+				}
+
+				messageParts = append(messageParts, msgStr)
+			}
+			if len(messageParts) > 0 {
+				resp = strings.Join(messageParts, "\n---\n")
+			}
+		}
+		if resp == "" {
+			resp = "Empty prompt result"
+		}
+		respLog.RespPrompt = &resp
+
+		if err := c.sendInspectionRequest(ctx, respLog); err != nil {
+			if err == ErrInspectionBlocked {
+				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, promptName)
+				return err
+			}
+			logger.Warn(ctx, "Get prompt response inspection error for %s/%s: %v", serverName, promptName, err)
+		}
+	}
+
+	logger.Debug(ctx, "=== LUMEUS PROMPT GET INSPECTION END ===")
 	return nil
 }
 

@@ -51,6 +51,42 @@ func (_m *InspectionClient) InspectCallTool(ctx context.Context, serverName stri
 	return r0
 }
 
+// InspectGetPrompt provides a mock function with given fields: ctx, serverName, promptName, request, response, appType
+func (_m *InspectionClient) InspectGetPrompt(ctx context.Context, serverName string, promptName string, request *mcp.ServerRequest[*mcp.GetPromptParams], response *mcp.GetPromptResult, appType string) error {
+	ret := _m.Called(ctx, serverName, promptName, request, response, appType)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InspectGetPrompt")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, *mcp.ServerRequest[*mcp.GetPromptParams], *mcp.GetPromptResult, string) error); ok {
+		r0 = rf(ctx, serverName, promptName, request, response, appType)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// InspectListPrompts provides a mock function with given fields: ctx, serverName, prompts, appType
+func (_m *InspectionClient) InspectListPrompts(ctx context.Context, serverName string, prompts []*mcp.Prompt, appType string) error {
+	ret := _m.Called(ctx, serverName, prompts, appType)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InspectListPrompts")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, []*mcp.Prompt, string) error); ok {
+		r0 = rf(ctx, serverName, prompts, appType)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // InspectListResources provides a mock function with given fields: ctx, serverName, resources, appType
 func (_m *InspectionClient) InspectListResources(ctx context.Context, serverName string, resources []*mcp.Resource, appType string) error {
 	ret := _m.Called(ctx, serverName, resources, appType)

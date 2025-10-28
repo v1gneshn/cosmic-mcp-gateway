@@ -286,7 +286,7 @@ func (g *MCPGateway) registerAllResources(ctx context.Context, server *mcp.Serve
 		}
 
 		// Convert types.Resource to mcp.Resource for inspection
-		var mcpResources []*mcp.Resource
+		mcpResources := make([]*mcp.Resource, 0, len(resources))
 		for _, res := range resources {
 			mcpResources = append(mcpResources, &mcp.Resource{
 				URI:         res.URI,
@@ -398,6 +398,31 @@ func (g *MCPGateway) registerAllPrompts(ctx context.Context, server *mcp.Server)
 			continue // Skip this server but continue with others
 		}
 
+		// Convert types.Prompt to mcp.Prompt for inspection
+		var mcpPrompts []*mcp.Prompt
+		for _, prompt := range prompts {
+			var mcpArgs []*mcp.PromptArgument
+			for _, arg := range prompt.Arguments {
+				mcpArgs = append(mcpArgs, &mcp.PromptArgument{
+					Name:        arg.Name,
+					Description: arg.Description,
+					Required:    arg.Required,
+				})
+			}
+			mcpPrompts = append(mcpPrompts, &mcp.Prompt{
+				Name:        prompt.Name,
+				Description: prompt.Description,
+				Arguments:   mcpArgs,
+			})
+		}
+
+		// Inspect prompts if inspection is enabled
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectListPrompts(ctx, serverName, mcpPrompts, g.appType); err != nil {
+				logger.Warn(ctx, "Prompt listing inspection error for server %s: %v", serverName, err)
+			}
+		}
+
 		// Register each prompt with server name prefix
 		for _, prompt := range prompts {
 			prefixedName := prefixToolName(serverName, prompt.Name) // Reuse tool naming convention
@@ -434,6 +459,17 @@ func (g *MCPGateway) createPromptHandler(serverName, promptName string) mcp.Prom
 	return func(ctx context.Context, request *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		logger.Debug(ctx, "Handling prompt get - Server: %s, Prompt: %s", serverName, promptName)
 
+		// Pre-get inspection/logging (Request event)
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectGetPrompt(ctx, serverName, promptName, request, nil, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt get request blocked for %s/%s", serverName, promptName)
+					return nil, fmt.Errorf("prompt get blocked by security policy")
+				}
+				logger.Warn(ctx, "Pre-get prompt inspection error for %s/%s: %v", serverName, promptName, err)
+			}
+		}
+
 		// Find the appropriate backend server
 		mcpClient, exists := g.servers[serverName]
 		if !exists {
@@ -460,6 +496,17 @@ func (g *MCPGateway) createPromptHandler(serverName, promptName string) mcp.Prom
 		mcpResult := &mcp.GetPromptResult{
 			Description: result.Description,
 			Messages:    result.Messages,
+		}
+
+		// Post-get inspection/logging (Response event)
+		if g.inspectionClient.IsEnabled() {
+			if err := g.inspectionClient.InspectGetPrompt(ctx, serverName, promptName, request, mcpResult, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt get response blocked for %s/%s", serverName, promptName)
+					return nil, fmt.Errorf("prompt get response blocked by security policy")
+				}
+				logger.Warn(ctx, "Post-get prompt inspection error for %s/%s: %v", serverName, promptName, err)
+			}
 		}
 
 		return mcpResult, nil

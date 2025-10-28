@@ -10,8 +10,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/okulis/cosmic-mcp-gateway/pkg/interfaces"
 )
 
 func TestLumeusClient_InspectListTools_Success(t *testing.T) {
@@ -332,7 +330,7 @@ func TestLumeusClient_GetName(t *testing.T) {
 }
 
 func TestLumeusClient_InterfaceCompliance(t *testing.T) {
-	// Compile-time test to ensure LumeusClient implements interfaces.InspectionClient
+	// Compile-time test to ensure LumeusClient implements inspection.Client
 	config := Config{
 		Enabled:  true,
 		Type:     "lumeus",
@@ -343,7 +341,7 @@ func TestLumeusClient_InterfaceCompliance(t *testing.T) {
 	require.NoError(t, err)
 
 	// This should compile if LumeusClient implements the interface
-	var _ interfaces.InspectionClient = client
+	var _ Client = client
 }
 
 func TestLumeusClient_formatToolForInspection(t *testing.T) {
