@@ -166,7 +166,14 @@ func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, 
 	logEntry.RespPrompt = &respPrompt
 
 	// Send inspection request (single log payload)
-	return c.sendInspectionRequest(ctx, logEntry)
+	if err := c.sendInspectionRequest(ctx, logEntry); err != nil {
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool listing response blocked for %s", serverName)
+			return err
+		}
+		logger.Warn(ctx, "Tool listing response inspection error for server %s: %v", serverName, err)
+	}
+	return nil
 }
 
 // formatToolForInspection formats a single tool for inspection
@@ -425,7 +432,14 @@ func (c *LumeusClient) InspectListResources(ctx context.Context, serverName stri
 	logEntry.RespPrompt = &respPrompt
 
 	// Send inspection request (single log payload)
-	return c.sendInspectionRequest(ctx, logEntry)
+	if err := c.sendInspectionRequest(ctx, logEntry); err != nil {
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource listing response blocked for %s", serverName)
+			return err
+		}
+		logger.Warn(ctx, "Resource listing response inspection error for server %s: %v", serverName, err)
+	}
+	return nil
 }
 
 // formatResourceForInspection formats a single resource for inspection
@@ -585,7 +599,14 @@ func (c *LumeusClient) InspectListPrompts(ctx context.Context, serverName string
 	logEntry.RespPrompt = &respPrompt
 
 	// Send inspection request (single log payload)
-	return c.sendInspectionRequest(ctx, logEntry)
+	if err := c.sendInspectionRequest(ctx, logEntry); err != nil {
+		if err == ErrInspectionBlocked {
+			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt listing response blocked for %s", serverName)
+			return err
+		}
+		logger.Warn(ctx, "Prompt listing response inspection error for server %s: %v", serverName, err)
+	}
+	return nil
 }
 
 // formatPromptForInspection formats a single prompt for inspection

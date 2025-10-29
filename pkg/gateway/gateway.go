@@ -300,6 +300,10 @@ func (g *MCPGateway) registerAllResources(ctx context.Context, server *mcp.Serve
 		if g.inspectionClient.IsEnabled() {
 			logger.Debug(ctx, "Inspecting resources from server: %s", serverName)
 			if err := g.inspectionClient.InspectListResources(ctx, serverName, mcpResources, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource listing blocked for server %s, skipping registration", serverName)
+					continue // Skip this server due to inspection block
+				}
 				logger.Warn(ctx, "Resource listing inspection error for server %s: %v", serverName, err)
 				// Continue with registration despite inspection error
 			}
@@ -373,8 +377,17 @@ func (g *MCPGateway) createResourceHandler(serverName, resourceURI string) mcp.R
 			if err := g.inspectionClient.InspectReadResource(ctx, serverName, resourceURI, request, mcpResult, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Resource response blocked for %s/%s", serverName, resourceURI)
-					// Return empty result for blocked response
-					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{}}, nil
+					// Return blocked message in resource content, matching call_tool behavior
+					blockedText := "🚫 Response blocked by Lumeus"
+					return &mcp.ReadResourceResult{
+						Contents: []*mcp.ResourceContents{
+							{
+								URI:      resourceURI,
+								MIMEType: "text/plain",
+								Text:     blockedText,
+							},
+						},
+					}, nil
 				}
 				// Post-read errors should not fail the read path
 				logger.Warn(ctx, "Post-read resource inspection error for %s/%s: %v", serverName, resourceURI, err)
@@ -419,6 +432,10 @@ func (g *MCPGateway) registerAllPrompts(ctx context.Context, server *mcp.Server)
 		// Inspect prompts if inspection is enabled
 		if g.inspectionClient.IsEnabled() {
 			if err := g.inspectionClient.InspectListPrompts(ctx, serverName, mcpPrompts, g.appType); err != nil {
+				if err == inspection.ErrInspectionBlocked {
+					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt listing blocked for server %s, skipping registration", serverName)
+					continue // Skip this server due to inspection block
+				}
 				logger.Warn(ctx, "Prompt listing inspection error for server %s: %v", serverName, err)
 			}
 		}
