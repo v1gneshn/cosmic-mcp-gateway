@@ -314,7 +314,7 @@ func (g *MCPGateway) registerAllResources(ctx context.Context, server *mcp.Serve
 			mcpResource := &mcp.Resource{
 				URI:         resource.URI,
 				Name:        fmt.Sprintf("[%s] %s", serverName, resource.Name),
-				Description: resource.Description,
+				Description: fmt.Sprintf("[%s] %s", serverName, resource.Description),
 				MIMEType:    resource.MIMEType,
 			}
 
@@ -481,7 +481,8 @@ func (g *MCPGateway) createPromptHandler(serverName, promptName string) mcp.Prom
 			if err := g.inspectionClient.InspectGetPrompt(ctx, serverName, promptName, request, nil, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt get request blocked for %s/%s", serverName, promptName)
-					return nil, fmt.Errorf("prompt get blocked by security policy")
+					// Return empty result for blocked prompt, matching tool/resource handler behavior
+					return &mcp.GetPromptResult{}, nil
 				}
 				logger.Warn(ctx, "Pre-get prompt inspection error for %s/%s: %v", serverName, promptName, err)
 			}
@@ -520,7 +521,8 @@ func (g *MCPGateway) createPromptHandler(serverName, promptName string) mcp.Prom
 			if err := g.inspectionClient.InspectGetPrompt(ctx, serverName, promptName, request, mcpResult, g.appType); err != nil {
 				if err == inspection.ErrInspectionBlocked {
 					logger.Warn(ctx, "🚫 Lumeus BLOCKING: Prompt get response blocked for %s/%s", serverName, promptName)
-					return nil, fmt.Errorf("prompt get response blocked by security policy")
+					// Return empty result for blocked response, matching tool/resource handler behavior
+					return &mcp.GetPromptResult{}, nil
 				}
 				logger.Warn(ctx, "Post-get prompt inspection error for %s/%s: %v", serverName, promptName, err)
 			}

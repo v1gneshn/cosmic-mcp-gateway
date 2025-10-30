@@ -592,10 +592,11 @@ func (c *LumeusClient) InspectListPrompts(ctx context.Context, serverName string
 	}
 
 	// Format all prompts into resp_prompt
-	var respPrompt string
+	var sb strings.Builder
 	for _, prompt := range prompts {
-		respPrompt += c.formatPromptForInspection(prompt)
+		sb.WriteString(c.formatPromptForInspection(prompt))
 	}
+	respPrompt := sb.String()
 	logEntry.RespPrompt = &respPrompt
 
 	// Send inspection request (single log payload)
@@ -611,10 +612,11 @@ func (c *LumeusClient) InspectListPrompts(ctx context.Context, serverName string
 
 // formatPromptForInspection formats a single prompt for inspection
 func (c *LumeusClient) formatPromptForInspection(prompt *mcp.Prompt) string {
-	result := fmt.Sprintf("Prompt: %s\n", prompt.Name)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Prompt: %s\n", prompt.Name)
 
 	if prompt.Description != "" {
-		result += fmt.Sprintf("Description: %s\n", prompt.Description)
+		fmt.Fprintf(&sb, "Description: %s\n", prompt.Description)
 	}
 
 	if len(prompt.Arguments) > 0 {
@@ -626,11 +628,11 @@ func (c *LumeusClient) formatPromptForInspection(prompt *mcp.Prompt) string {
 			}
 			argNames = append(argNames, argName)
 		}
-		result += fmt.Sprintf("Arguments: %s\n", strings.Join(argNames, ", "))
+		fmt.Fprintf(&sb, "Arguments: %s\n", strings.Join(argNames, ", "))
 	}
 
-	result += "\n"
-	return result
+	sb.WriteString("\n")
+	return sb.String()
 }
 
 // InspectGetPrompt inspects a get prompt request and response
