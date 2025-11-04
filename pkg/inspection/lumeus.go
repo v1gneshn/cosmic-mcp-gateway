@@ -22,6 +22,8 @@ func (c *LumeusClient) GetSourceURL(appType string) string {
 		return "https://cloudcode-pa.googleapis.com"
 	case "claudecode":
 		return "https://api.anthropic.com"
+	case "codex":
+		return "https://chatgpt.com/backend-api/codex"
 	default:
 		return "api2.cursor.sh" // Default fallback
 	}
