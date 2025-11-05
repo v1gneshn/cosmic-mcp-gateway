@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // Default timeout values (in seconds)
@@ -180,7 +184,122 @@ func (gc *GatewayConfig) Validate() error {
 	return nil
 }
 
-func Load(filepath string) (*MCPConfig, error) {
+// ConfigFormat represents the detected configuration file format
+type ConfigFormat string
+
+const (
+	FormatJSON ConfigFormat = "json"
+	FormatTOML ConfigFormat = "toml"
+	FormatUnknown ConfigFormat = "unknown"
+)
+
+// detectFormat detects the configuration file format based on file extension
+// and content sniffing as fallback
+func detectFormat(configPath string) ConfigFormat {
+	ext := strings.ToLower(filepath.Ext(configPath))
+	switch ext {
+	case ".json":
+		return FormatJSON
+	case ".toml":
+		return FormatTOML
+	default:
+		// Try content sniffing
+		data, err := os.ReadFile(configPath)
+		if err == nil {
+			// Try to parse as JSON first
+			var testJSON interface{}
+			if err := json.Unmarshal(data, &testJSON); err == nil {
+				return FormatJSON
+			}
+			// Try to parse as TOML
+			var testTOML interface{}
+			if err := toml.Unmarshal(data, &testTOML); err == nil {
+				return FormatTOML
+			}
+		}
+		return FormatUnknown
+	}
+}
+
+// TOML-specific structures for parsing
+type tomlMCPConfig struct {
+	MCPServers map[string]tomlGatewayConfig `toml:"mcp_servers"`
+}
+
+type tomlGatewayConfig struct {
+	Command string                      `toml:"command,omitempty"`
+	Args    []string                    `toml:"args,omitempty"`
+	Env     map[string]string           `toml:"env,omitempty"`
+	Servers map[string]tomlServerConfig `toml:"servers,omitempty"`
+}
+
+type tomlServerConfig struct {
+	Transport string                      `toml:"transport,omitempty"`
+	Type      string                      `toml:"type,omitempty"`
+	Command   string                      `toml:"command,omitempty"`
+	Args      []string                    `toml:"args,omitempty"`
+	Env       map[string]string           `toml:"env,omitempty"`
+	URL       string                      `toml:"url,omitempty"`
+	Headers   map[string]string           `toml:"headers,omitempty"`
+	Auth      *tomlAuthConfig             `toml:"auth,omitempty"`
+}
+
+type tomlAuthConfig struct {
+	Type   string `toml:"type,omitempty"`
+	Token  string `toml:"token,omitempty"`
+	User   string `toml:"user,omitempty"`
+	Pass   string `toml:"pass,omitempty"`
+	Client string `toml:"client,omitempty"`
+	Secret string `toml:"secret,omitempty"`
+}
+
+// convertTOMLToMCPConfig converts TOML structure to MCPConfig
+func convertTOMLToMCPConfig(tomlConfig *tomlMCPConfig) *MCPConfig {
+	config := &MCPConfig{
+		Servers: make(map[string]GatewayConfig),
+	}
+
+	for name, tomlGateway := range tomlConfig.MCPServers {
+		gatewayConfig := GatewayConfig{
+			Command: tomlGateway.Command,
+			Args:    tomlGateway.Args,
+			Env:     tomlGateway.Env,
+			Servers: make(map[string]ServerConfig),
+		}
+
+		for serverName, tomlServer := range tomlGateway.Servers {
+			serverConfig := ServerConfig{
+				Transport: TransportType(tomlServer.Transport),
+				Type:      tomlServer.Type,
+				Command:   tomlServer.Command,
+				Args:      tomlServer.Args,
+				Env:       tomlServer.Env,
+				URL:       tomlServer.URL,
+				Headers:   tomlServer.Headers,
+			}
+
+			if tomlServer.Auth != nil {
+				serverConfig.Auth = &AuthConfig{
+					Type:   tomlServer.Auth.Type,
+					Token:  tomlServer.Auth.Token,
+					User:   tomlServer.Auth.User,
+					Pass:   tomlServer.Auth.Pass,
+					Client: tomlServer.Auth.Client,
+					Secret: tomlServer.Auth.Secret,
+				}
+			}
+
+			gatewayConfig.Servers[serverName] = serverConfig
+		}
+
+		config.Servers[name] = gatewayConfig
+	}
+
+	return config
+}
+
+// loadJSON loads configuration from JSON format
+func loadJSON(filepath string) (*MCPConfig, error) {
 	data, err := os.ReadFile(filepath)
 	if err != nil {
 		return nil, err
@@ -188,6 +307,50 @@ func Load(filepath string) (*MCPConfig, error) {
 
 	var config MCPConfig
 	if err := json.Unmarshal(data, &config); err != nil {
+		return nil, fmt.Errorf("failed to parse JSON: %w", err)
+	}
+
+	return &config, nil
+}
+
+// loadTOML loads configuration from TOML format
+func loadTOML(filepath string) (*MCPConfig, error) {
+	data, err := os.ReadFile(filepath)
+	if err != nil {
+		return nil, err
+	}
+
+	var tomlConfig tomlMCPConfig
+	if err := toml.Unmarshal(data, &tomlConfig); err != nil {
+		return nil, fmt.Errorf("failed to parse TOML: %w", err)
+	}
+
+	config := convertTOMLToMCPConfig(&tomlConfig)
+	return config, nil
+}
+
+// Load loads configuration from either JSON or TOML format
+// It automatically detects the format based on file extension and content
+func Load(configPath string) (*MCPConfig, error) {
+	format := detectFormat(configPath)
+	if format == FormatUnknown {
+		// Default to JSON for backward compatibility
+		format = FormatJSON
+	}
+
+	var config *MCPConfig
+	var err error
+
+	switch format {
+	case FormatJSON:
+		config, err = loadJSON(configPath)
+	case FormatTOML:
+		config, err = loadTOML(configPath)
+	default:
+		return nil, fmt.Errorf("unsupported configuration format")
+	}
+
+	if err != nil {
 		return nil, err
 	}
 
@@ -198,7 +361,7 @@ func Load(filepath string) (*MCPConfig, error) {
 		}
 	}
 
-	return &config, nil
+	return config, nil
 }
 
 // GetGatewayServers extracts the servers from the gateway configuration

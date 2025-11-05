@@ -311,3 +311,126 @@ func TestGetGatewayServersNonExistent(t *testing.T) {
 		t.Errorf("Expected nil gateway servers for non-existent gateway, got %d", len(gatewayServers))
 	}
 }
+
+func TestLoadTOMLConfig(t *testing.T) {
+	// Test TOML configuration format (Codex format)
+	content := `[mcp_servers]
+[mcp_servers.lumeus-mcp-gateway]
+command = "/Users/user/.lumeus/bin/lumeus-mcp-gateway"
+args = ["--config-path", "/Users/user/.codex/config.toml", "--app-type", "codex"]
+
+[mcp_servers.lumeus-mcp-gateway.env]
+LUMEUS_CALLBACK_PORT = "49515"
+
+[mcp_servers.lumeus-mcp-gateway.servers]
+[mcp_servers.lumeus-mcp-gateway.servers.JIRA]
+transport = "sse"
+type = "sse"
+url = "http://20.55.79.68:8081/mcp"
+
+[mcp_servers.lumeus-mcp-gateway.servers.git]
+transport = "http"
+url = "https://api.githubcopilot.com/mcp/"
+
+[mcp_servers.lumeus-mcp-gateway.servers.filesystem]
+transport = "stdio"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+`
+
+	tempFile, err := os.CreateTemp("", "mcp-config-*.toml")
+	if err != nil {
+		t.Fatalf("Failed to create temp file: %v", err)
+	}
+	defer os.Remove(tempFile.Name())
+
+	if _, err := tempFile.WriteString(content); err != nil {
+		t.Fatalf("Failed to write to temp file: %v", err)
+	}
+	tempFile.Close()
+
+	config, err := Load(tempFile.Name())
+	if err != nil {
+		t.Fatalf("Failed to load TOML config: %v", err)
+	}
+
+	if len(config.Servers) != 1 {
+		t.Errorf("Expected 1 gateway server, got %d", len(config.Servers))
+	}
+
+	// Test gateway configuration
+	gateway, ok := config.Servers["lumeus-mcp-gateway"]
+	if !ok {
+		t.Error("lumeus-mcp-gateway not found in config")
+	}
+	if gateway.Command != "/Users/user/.lumeus/bin/lumeus-mcp-gateway" {
+		t.Errorf("Expected command '/Users/user/.lumeus/bin/lumeus-mcp-gateway', got %s", gateway.Command)
+	}
+
+	// Test GetGatewayServers function
+	gatewayServers, err := GetGatewayServers(config, "lumeus-mcp-gateway")
+	if err != nil {
+		t.Fatalf("Failed to get gateway servers: %v", err)
+	}
+	if len(gatewayServers) != 3 {
+		t.Errorf("Expected 3 gateway servers, got %d", len(gatewayServers))
+	}
+
+	// Test JIRA server
+	jira, ok := gatewayServers["JIRA"]
+	if !ok {
+		t.Error("JIRA server not found in gateway servers")
+	}
+	if jira.Transport != TransportSSE {
+		t.Errorf("Expected sse transport for JIRA, got %s", jira.Transport)
+	}
+	if jira.URL != "http://20.55.79.68:8081/mcp" {
+		t.Errorf("Expected URL 'http://20.55.79.68:8081/mcp' for JIRA, got %s", jira.URL)
+	}
+
+	// Test git server
+	git, ok := gatewayServers["git"]
+	if !ok {
+		t.Error("git server not found in gateway servers")
+	}
+	if git.Transport != TransportHTTP {
+		t.Errorf("Expected http transport for git, got %s", git.Transport)
+	}
+	if git.URL != "https://api.githubcopilot.com/mcp/" {
+		t.Errorf("Expected URL 'https://api.githubcopilot.com/mcp/' for git, got %s", git.URL)
+	}
+
+	// Test filesystem server
+	filesystem, ok := gatewayServers["filesystem"]
+	if !ok {
+		t.Error("filesystem server not found in gateway servers")
+	}
+	if filesystem.Transport != TransportStdio {
+		t.Errorf("Expected stdio transport for filesystem, got %s", filesystem.Transport)
+	}
+	if filesystem.Command != "npx" {
+		t.Errorf("Expected command 'npx' for filesystem, got %s", filesystem.Command)
+	}
+}
+
+func TestDetectFormat(t *testing.T) {
+	tests := []struct {
+		filename string
+		expected ConfigFormat
+	}{
+		{"config.json", FormatJSON},
+		{"config.toml", FormatTOML},
+		{"config.JSON", FormatJSON}, // Case insensitive
+		{"config.TOML", FormatTOML},
+		{"config", FormatUnknown}, // No extension
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.filename, func(t *testing.T) {
+			result := detectFormat(tt.filename)
+			if result != tt.expected {
+				t.Errorf("Expected format %s for %s, got %s", tt.expected, tt.filename, result)
+			}
+		})
+	}
+}

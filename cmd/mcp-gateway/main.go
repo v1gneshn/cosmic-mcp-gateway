@@ -24,9 +24,9 @@ var (
 func main() {
 
 	var (
-		configFile   = flag.String("config", "mcp.json", "Path to MCP configuration file")
-		mcpJsonPath  = flag.String("mcp-json-path", "", "Path to MCP JSON configuration file (for gateway mode)")
-		gatewayName  = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in mcp.json")
+		configFile   = flag.String("config", "mcp.json", "Path to MCP configuration file (JSON or TOML)")
+		mcpJsonPath  = flag.String("mcp-json-path", "", "Path to MCP configuration file (JSON or TOML, auto-detected, for gateway mode)")
+		gatewayName  = flag.String("gateway-name", "lumeus-mcp-gateway", "Name of the gateway configuration in config file")
 		callbackPort = flag.String("lumeus-callback-port", "", "Callback port for Lumeus inspection (overrides LUMEUS_CALLBACK_PORT env var)")
 		appType      = flag.String("app-type", "", "Application type to determine proxy URL (optional)")
 		showVersion  = flag.Bool("version", false, "Show version information")
