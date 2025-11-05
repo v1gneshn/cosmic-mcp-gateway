@@ -434,3 +434,83 @@ func TestDetectFormat(t *testing.T) {
 		})
 	}
 }
+
+func TestDetectFormatContentSniffing(t *testing.T) {
+	tests := []struct {
+		name     string
+		content  string
+		expected ConfigFormat
+	}{
+		{
+			name: "no extension with valid JSON",
+			content: `{
+				"mcpServers": {
+					"test": {
+						"command": "echo"
+					}
+				}
+			}`,
+			expected: FormatJSON,
+		},
+		{
+			name: "no extension with valid TOML",
+			content: `[mcp_servers]
+[mcp_servers.test]
+command = "echo"
+`,
+			expected: FormatTOML,
+		},
+		{
+			name: "wrong extension (.txt) with valid JSON",
+			content: `{
+				"mcpServers": {
+					"test": {
+						"transport": "stdio",
+						"command": "echo"
+					}
+				}
+			}`,
+			expected: FormatJSON,
+		},
+		{
+			name: "wrong extension (.txt) with valid TOML",
+			content: `[mcp_servers.test]
+transport = "stdio"
+command = "echo"
+`,
+			expected: FormatTOML,
+		},
+		{
+			name:     "no extension with invalid content",
+			content:  "this is not valid JSON or TOML",
+			expected: FormatUnknown,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create temp file with no extension or wrong extension
+			var tempFile *os.File
+			var err error
+			if tt.name == "wrong extension (.txt) with valid JSON" || tt.name == "wrong extension (.txt) with valid TOML" {
+				tempFile, err = os.CreateTemp("", "config-*.txt")
+			} else {
+				tempFile, err = os.CreateTemp("", "config-*")
+			}
+			if err != nil {
+				t.Fatalf("Failed to create temp file: %v", err)
+			}
+			defer os.Remove(tempFile.Name())
+
+			if _, err := tempFile.WriteString(tt.content); err != nil {
+				t.Fatalf("Failed to write to temp file: %v", err)
+			}
+			tempFile.Close()
+
+			result := detectFormat(tempFile.Name())
+			if result != tt.expected {
+				t.Errorf("Expected format %s, got %s", tt.expected, result)
+			}
+		})
+	}
+}

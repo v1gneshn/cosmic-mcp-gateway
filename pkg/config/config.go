@@ -26,18 +26,18 @@ const (
 )
 
 type MCPConfig struct {
-	Servers map[string]GatewayConfig `json:"mcpServers"`
+	Servers map[string]GatewayConfig `json:"mcpServers" toml:"mcp_servers"`
 }
 
 // GatewayConfig represents the configuration for the gateway itself
 type GatewayConfig struct {
 	// Gateway executable configuration
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
+	Command string            `json:"command,omitempty" toml:"command,omitempty"`
+	Args    []string          `json:"args,omitempty" toml:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty" toml:"env,omitempty"`
 
 	// Backend servers that the gateway will proxy to
-	Servers map[string]ServerConfig `json:"servers,omitempty"`
+	Servers map[string]ServerConfig `json:"servers,omitempty" toml:"servers,omitempty"`
 }
 
 type TransportType string
@@ -50,20 +50,20 @@ const (
 
 type ServerConfig struct {
 	// Transport configuration
-	Transport TransportType `json:"transport,omitempty"` // stdio, sse, or http
-	Type      string        `json:"type,omitempty"`      // For backwards compatibility
+	Transport TransportType `json:"transport,omitempty" toml:"transport,omitempty"` // stdio, sse, or http
+	Type      string        `json:"type,omitempty" toml:"type,omitempty"`           // For backwards compatibility
 
 	// For stdio transport
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
+	Command string            `json:"command,omitempty" toml:"command,omitempty"`
+	Args    []string          `json:"args,omitempty" toml:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty" toml:"env,omitempty"`
 
 	// For SSE/HTTP transport
-	URL     string            `json:"url,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
+	URL     string            `json:"url,omitempty" toml:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty" toml:"headers,omitempty"`
 
 	// Authentication
-	Auth *AuthConfig `json:"auth,omitempty"`
+	Auth *AuthConfig `json:"auth,omitempty" toml:"auth,omitempty"`
 
 	// Timeout configuration (in seconds)
 	// Using pointers to distinguish between unset (nil) and explicitly set to 0
@@ -81,12 +81,12 @@ type ServerConfig struct {
 }
 
 type AuthConfig struct {
-	Type   string `json:"type,omitempty"`   // "bearer", "basic", "oauth"
-	Token  string `json:"token,omitempty"`  // for bearer auth
-	User   string `json:"user,omitempty"`   // for basic auth
-	Pass   string `json:"pass,omitempty"`   // for basic auth
-	Client string `json:"client,omitempty"` // for oauth
-	Secret string `json:"secret,omitempty"` // for oauth
+	Type   string `json:"type,omitempty" toml:"type,omitempty"`     // "bearer", "basic", "oauth"
+	Token  string `json:"token,omitempty" toml:"token,omitempty"`   // for bearer auth
+	User   string `json:"user,omitempty" toml:"user,omitempty"`     // for basic auth
+	Pass   string `json:"pass,omitempty" toml:"pass,omitempty"`     // for basic auth
+	Client string `json:"client,omitempty" toml:"client,omitempty"` // for oauth
+	Secret string `json:"secret,omitempty" toml:"secret,omitempty"` // for oauth
 }
 
 func (sc *ServerConfig) Validate() error {
@@ -188,8 +188,8 @@ func (gc *GatewayConfig) Validate() error {
 type ConfigFormat string
 
 const (
-	FormatJSON ConfigFormat = "json"
-	FormatTOML ConfigFormat = "toml"
+	FormatJSON    ConfigFormat = "json"
+	FormatTOML    ConfigFormat = "toml"
 	FormatUnknown ConfigFormat = "unknown"
 )
 
@@ -221,83 +221,6 @@ func detectFormat(configPath string) ConfigFormat {
 	}
 }
 
-// TOML-specific structures for parsing
-type tomlMCPConfig struct {
-	MCPServers map[string]tomlGatewayConfig `toml:"mcp_servers"`
-}
-
-type tomlGatewayConfig struct {
-	Command string                      `toml:"command,omitempty"`
-	Args    []string                    `toml:"args,omitempty"`
-	Env     map[string]string           `toml:"env,omitempty"`
-	Servers map[string]tomlServerConfig `toml:"servers,omitempty"`
-}
-
-type tomlServerConfig struct {
-	Transport string                      `toml:"transport,omitempty"`
-	Type      string                      `toml:"type,omitempty"`
-	Command   string                      `toml:"command,omitempty"`
-	Args      []string                    `toml:"args,omitempty"`
-	Env       map[string]string           `toml:"env,omitempty"`
-	URL       string                      `toml:"url,omitempty"`
-	Headers   map[string]string           `toml:"headers,omitempty"`
-	Auth      *tomlAuthConfig             `toml:"auth,omitempty"`
-}
-
-type tomlAuthConfig struct {
-	Type   string `toml:"type,omitempty"`
-	Token  string `toml:"token,omitempty"`
-	User   string `toml:"user,omitempty"`
-	Pass   string `toml:"pass,omitempty"`
-	Client string `toml:"client,omitempty"`
-	Secret string `toml:"secret,omitempty"`
-}
-
-// convertTOMLToMCPConfig converts TOML structure to MCPConfig
-func convertTOMLToMCPConfig(tomlConfig *tomlMCPConfig) *MCPConfig {
-	config := &MCPConfig{
-		Servers: make(map[string]GatewayConfig),
-	}
-
-	for name, tomlGateway := range tomlConfig.MCPServers {
-		gatewayConfig := GatewayConfig{
-			Command: tomlGateway.Command,
-			Args:    tomlGateway.Args,
-			Env:     tomlGateway.Env,
-			Servers: make(map[string]ServerConfig),
-		}
-
-		for serverName, tomlServer := range tomlGateway.Servers {
-			serverConfig := ServerConfig{
-				Transport: TransportType(tomlServer.Transport),
-				Type:      tomlServer.Type,
-				Command:   tomlServer.Command,
-				Args:      tomlServer.Args,
-				Env:       tomlServer.Env,
-				URL:       tomlServer.URL,
-				Headers:   tomlServer.Headers,
-			}
-
-			if tomlServer.Auth != nil {
-				serverConfig.Auth = &AuthConfig{
-					Type:   tomlServer.Auth.Type,
-					Token:  tomlServer.Auth.Token,
-					User:   tomlServer.Auth.User,
-					Pass:   tomlServer.Auth.Pass,
-					Client: tomlServer.Auth.Client,
-					Secret: tomlServer.Auth.Secret,
-				}
-			}
-
-			gatewayConfig.Servers[serverName] = serverConfig
-		}
-
-		config.Servers[name] = gatewayConfig
-	}
-
-	return config
-}
-
 // loadJSON loads configuration from JSON format
 func loadJSON(filepath string) (*MCPConfig, error) {
 	data, err := os.ReadFile(filepath)
@@ -320,24 +243,18 @@ func loadTOML(filepath string) (*MCPConfig, error) {
 		return nil, err
 	}
 
-	var tomlConfig tomlMCPConfig
-	if err := toml.Unmarshal(data, &tomlConfig); err != nil {
+	var config MCPConfig
+	if err := toml.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("failed to parse TOML: %w", err)
 	}
 
-	config := convertTOMLToMCPConfig(&tomlConfig)
-	return config, nil
+	return &config, nil
 }
 
 // Load loads configuration from either JSON or TOML format
 // It automatically detects the format based on file extension and content
 func Load(configPath string) (*MCPConfig, error) {
 	format := detectFormat(configPath)
-	if format == FormatUnknown {
-		// Default to JSON for backward compatibility
-		format = FormatJSON
-	}
-
 	var config *MCPConfig
 	var err error
 
@@ -346,6 +263,9 @@ func Load(configPath string) (*MCPConfig, error) {
 		config, err = loadJSON(configPath)
 	case FormatTOML:
 		config, err = loadTOML(configPath)
+	case FormatUnknown:
+		// Default to JSON for backward compatibility
+		config, err = loadJSON(configPath)
 	default:
 		return nil, fmt.Errorf("unsupported configuration format")
 	}
