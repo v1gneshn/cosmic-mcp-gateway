@@ -172,7 +172,8 @@ pipeline {
                             error "ERROR: pre-release.txt not found for dev/stage environment"
                         }
                         def prerelease = readFile('pre-release.txt').trim()
-                        env.VERSION = "${env.BUILD_ENV}-${prerelease}-${env.GIT_SHORT}"
+                        def gatewayVersion = readFile('version-gateway.txt').trim()
+                        env.VERSION = "${gatewayVersion}-${env.BUILD_ENV}-${prerelease}-${env.GIT_SHORT}"
                         env.FULL_VERSION = env.VERSION
                         echo "${env.BUILD_ENV} version: ${env.VERSION}"
                     }
