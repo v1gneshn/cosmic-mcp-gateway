@@ -2,11 +2,20 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,10 +29,196 @@ import (
 var _ interfaces.MCPServer = (*MCPClient)(nil)
 
 type MCPClient struct {
-	name    string
-	config  config.ServerConfig
-	client  *mcp.Client
-	session *mcp.ClientSession
+	name         string
+	config       config.ServerConfig
+	client       *mcp.Client
+	session      *mcp.ClientSession
+	transport    mcp.Transport
+	sessionMutex sync.RWMutex // Protects session during reconnection
+	lastUsedTime time.Time    // Track last successful operation
+}
+
+// isConnectionError checks if an error is a connection-related error that might benefit from retry
+func isConnectionError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	// Check for standard errors using errors.Is
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+
+	// Check for EOF
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+
+	// Check for network errors using errors.As
+	var netErr *net.OpError
+	if errors.As(err, &netErr) {
+		return true
+	}
+
+	// Check for syscall errors
+	var syscallErr *os.SyscallError
+	if errors.As(err, &syscallErr) {
+		// Check for specific syscall errors
+		if errors.Is(syscallErr.Err, syscall.ECONNRESET) ||
+			errors.Is(syscallErr.Err, syscall.EPIPE) ||
+			errors.Is(syscallErr.Err, syscall.ECONNREFUSED) {
+			return true
+		}
+	}
+
+	// Fallback to string matching for library-specific errors
+	errStr := err.Error()
+	if strings.Contains(errStr, "connection closed") ||
+		strings.Contains(errStr, "client is closing") ||
+		strings.Contains(errStr, "use of closed network connection") {
+		return true
+	}
+
+	return false
+}
+
+// reconnect attempts to recreate the session with the backend server
+func (c *MCPClient) reconnect(ctx context.Context) error {
+	c.sessionMutex.Lock()
+	defer c.sessionMutex.Unlock()
+
+	logger.Warn(ctx, "Attempting to reconnect to server %s", c.name)
+
+	// Close existing session if present
+	if c.session != nil {
+		c.session.Close()
+		c.session = nil
+	}
+
+	// For SSE/HTTP transports, we need to recreate the transport to get a fresh connection
+	if c.config.Transport == config.TransportSSE || c.config.Transport == config.TransportHTTP {
+		var transport mcp.Transport
+		var err error
+
+		switch c.config.Transport {
+		case config.TransportSSE:
+			transport, err = c.createSSETransport(ctx)
+		case config.TransportHTTP:
+			transport, err = c.createStreamableHTTPTransport(ctx)
+		}
+
+		if err != nil {
+			return fmt.Errorf("failed to recreate transport during reconnect: %w", err)
+		}
+
+		c.transport = transport
+	}
+
+	// Reconnect with the transport
+	session, err := c.client.Connect(ctx, c.transport, &mcp.ClientSessionOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to reconnect: %w", err)
+	}
+
+	c.session = session
+	c.lastUsedTime = time.Now()
+	logger.Info(ctx, "Successfully reconnected to server %s", c.name)
+
+	return nil
+}
+
+// ensureConnected checks if the connection is healthy and reconnects if needed
+func (c *MCPClient) ensureConnected(ctx context.Context) error {
+	c.sessionMutex.RLock()
+	session := c.session
+	c.sessionMutex.RUnlock()
+
+	if session == nil {
+		// Session is nil, need to reconnect
+		return c.reconnect(ctx)
+	}
+
+	// For SSE/HTTP connections, check if it's been idle too long (half of idle timeout)
+	if c.config.Transport == config.TransportSSE || c.config.Transport == config.TransportHTTP {
+		idleThreshold := time.Duration(*c.config.IdleConnTimeout/2) * time.Second
+		if time.Since(c.lastUsedTime) > idleThreshold {
+			logger.Debug(ctx, "Connection to %s has been idle for %v, preemptively reconnecting",
+				c.name, time.Since(c.lastUsedTime))
+			if err := c.reconnect(ctx); err != nil {
+				logger.Warn(ctx, "Preemptive reconnection failed, will retry on actual error: %v", err)
+				// Don't fail here, let the actual operation attempt and handle the error
+			}
+		}
+	}
+
+	return nil
+}
+
+// withRetry executes an operation with retry logic for connection errors
+func (c *MCPClient) withRetry(ctx context.Context, operationName string, resourceIdentifier string, operation func() error) error {
+	// Ensure we have a valid connection before attempting the operation
+	if err := c.ensureConnected(ctx); err != nil {
+		logger.Warn(ctx, "Failed to ensure connection for %s %s: %v", operationName, resourceIdentifier, err)
+		// Continue anyway, the operation retry logic will handle it
+	}
+
+	maxRetries := *c.config.MaxRetries
+	var lastErr error
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			logger.Warn(ctx, "Retrying %s for %s on server %s (attempt %d/%d) after connection error",
+				operationName, resourceIdentifier, c.name, attempt+1, maxRetries+1)
+
+			// Attempt reconnection before retry for SSE/HTTP
+			if c.config.Transport == config.TransportSSE || c.config.Transport == config.TransportHTTP {
+				if reconnectErr := c.reconnect(ctx); reconnectErr != nil {
+					logger.Warn(ctx, "Reconnection attempt failed: %v", reconnectErr)
+					// Continue with retry anyway, maybe the connection will work
+				}
+			}
+
+			// Exponential backoff with jitter: 1s, 2s, 4s...
+			backoff := time.Duration(1<<uint(attempt-1)) * time.Second
+
+			// Generate cryptographically secure random jitter (up to 25% of backoff)
+			var jitterBytes [8]byte
+			if _, err := rand.Read(jitterBytes[:]); err == nil {
+				jitterVal := binary.BigEndian.Uint64(jitterBytes[:])
+				jitter := time.Duration(jitterVal % uint64(backoff/4))
+				backoff += jitter
+			}
+
+			logger.Debug(ctx, "Backing off for %v before retry", backoff)
+			time.Sleep(backoff)
+		}
+
+		// Update last used time before operation
+		c.sessionMutex.Lock()
+		c.lastUsedTime = time.Now()
+		c.sessionMutex.Unlock()
+
+		err := operation()
+		if err == nil {
+			// Success
+			return nil
+		}
+
+		lastErr = err
+
+		// If it's a connection error, we can retry
+		if isConnectionError(err) {
+			logger.Warn(ctx, "Connection error detected for %s %s on server %s: %v",
+				operationName, resourceIdentifier, c.name, err)
+			continue
+		}
+
+		// Not a connection error - return immediately
+		return err
+	}
+
+	// All retries exhausted
+	return fmt.Errorf("%s for %s failed after %d retries: %w", operationName, resourceIdentifier, maxRetries, lastErr)
 }
 
 func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient, error) {
@@ -65,6 +260,9 @@ func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient,
 		return nil, fmt.Errorf("failed to create %s transport: %w", cfg.Transport, err)
 	}
 
+	// Store transport for potential reconnections
+	mcpClient.transport = transport
+
 	// Connect to the server
 	session, err := mcpClient.client.Connect(ctx, transport, &mcp.ClientSessionOptions{})
 	if err != nil {
@@ -72,6 +270,7 @@ func New(ctx context.Context, name string, cfg config.ServerConfig) (*MCPClient,
 	}
 
 	mcpClient.session = session
+	mcpClient.lastUsedTime = time.Now()
 	logger.Debug(ctx, "Successfully connected to MCP server %s", name)
 
 	return mcpClient, nil
@@ -117,15 +316,40 @@ func (c *MCPClient) createStreamableHTTPTransport(ctx context.Context) (mcp.Tran
 }
 
 func (c *MCPClient) buildHTTPClient() *http.Client {
-	client := &http.Client{}
+	// Create custom transport with proper timeout and keepalive settings
+	transport := &http.Transport{
+		// Connection pool settings
+		MaxIdleConns:        *c.config.MaxIdleConns,
+		MaxIdleConnsPerHost: *c.config.MaxIdleConnsPerHost,
+		MaxConnsPerHost:     *c.config.MaxConnsPerHost,
+		IdleConnTimeout:     time.Duration(*c.config.IdleConnTimeout) * time.Second,
 
-	// Create custom transport to add headers
-	transport := &http.Transport{}
+		// Keepalive settings to prevent connection timeouts
+		DisableKeepAlives: false,
 
-	// Wrap transport to add authentication headers
-	client.Transport = &authTransport{
-		base:   transport,
-		config: c.config,
+		// Dial settings with keepalive
+		DialContext: (&net.Dialer{
+			Timeout:   time.Duration(*c.config.DialTimeout) * time.Second,
+			KeepAlive: time.Duration(*c.config.KeepAlive) * time.Second,
+		}).DialContext,
+
+		// TLS handshake timeout
+		TLSHandshakeTimeout: time.Duration(*c.config.TLSHandshakeTimeout) * time.Second,
+
+		// Response header timeout
+		ResponseHeaderTimeout: time.Duration(*c.config.ResponseHeaderTimeout) * time.Second,
+
+		// Expect continue timeout
+		ExpectContinueTimeout: time.Duration(*c.config.ExpectContinueTimeout) * time.Second,
+	}
+
+	client := &http.Client{
+		Timeout: time.Duration(*c.config.RequestTimeout) * time.Second,
+		// Wrap transport to add authentication headers
+		Transport: &authTransport{
+			base:   transport,
+			config: c.config,
+		},
 	}
 
 	return client
@@ -209,22 +433,25 @@ func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
 func (c *MCPClient) CallTool(ctx context.Context, request types.CallToolRequest) (*types.CallToolResult, error) {
 	logger.Debug(ctx, "Calling tool %s on server %s", request.Name, c.name)
 
-	response, err := c.session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      request.Name,
-		Arguments: request.Arguments,
+	var result *types.CallToolResult
+	err := c.withRetry(ctx, "tool call", request.Name, func() error {
+		response, err := c.session.CallTool(ctx, &mcp.CallToolParams{
+			Name:      request.Name,
+			Arguments: request.Arguments,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to call tool %s: %w", request.Name, err)
+		}
+
+		// Convert mcp.CallToolResult to types.CallToolResult
+		result = &types.CallToolResult{
+			Content: response.Content,
+			IsError: response.IsError,
+		}
+		return nil
 	})
 
-	if err != nil {
-		return nil, fmt.Errorf("failed to call tool %s: %w", request.Name, err)
-	}
-
-	// Convert mcp.CallToolResult to types.CallToolResult
-	result := &types.CallToolResult{
-		Content: response.Content,
-		IsError: response.IsError,
-	}
-
-	return result, nil
+	return result, err
 }
 
 func (c *MCPClient) ListResources(ctx context.Context) ([]types.Resource, error) {
@@ -253,26 +480,29 @@ func (c *MCPClient) ListResources(ctx context.Context) ([]types.Resource, error)
 func (c *MCPClient) ReadResource(ctx context.Context, request types.ReadResourceRequest) (*types.ReadResourceResult, error) {
 	logger.Debug(ctx, "Reading resource %s from server %s", request.URI, c.name)
 
-	response, err := c.session.ReadResource(ctx, &mcp.ReadResourceParams{
-		URI: request.URI,
+	var result *types.ReadResourceResult
+	err := c.withRetry(ctx, "read resource", request.URI, func() error {
+		response, err := c.session.ReadResource(ctx, &mcp.ReadResourceParams{
+			URI: request.URI,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to read resource %s: %w", request.URI, err)
+		}
+
+		// Log what we received from the backend
+		logger.Debug(ctx, "Received %d contents from backend for %s", len(response.Contents), request.URI)
+		if len(response.Contents) > 0 {
+			logger.Debug(ctx, "First content: URI=%s, MIMEType=%s, Text length=%d",
+				response.Contents[0].URI, response.Contents[0].MIMEType, len(response.Contents[0].Text))
+		}
+
+		result = &types.ReadResourceResult{
+			Contents: response.Contents,
+		}
+		return nil
 	})
 
-	if err != nil {
-		return nil, fmt.Errorf("failed to read resource %s: %w", request.URI, err)
-	}
-
-	// Log what we received from the backend
-	logger.Debug(ctx, "Received %d contents from backend for %s", len(response.Contents), request.URI)
-	if len(response.Contents) > 0 {
-		logger.Debug(ctx, "First content: URI=%s, MIMEType=%s, Text length=%d",
-			response.Contents[0].URI, response.Contents[0].MIMEType, len(response.Contents[0].Text))
-	}
-
-	result := &types.ReadResourceResult{
-		Contents: response.Contents,
-	}
-
-	return result, nil
+	return result, err
 }
 
 func (c *MCPClient) ListPrompts(ctx context.Context) ([]types.Prompt, error) {
@@ -309,21 +539,24 @@ func (c *MCPClient) ListPrompts(ctx context.Context) ([]types.Prompt, error) {
 func (c *MCPClient) GetPrompt(ctx context.Context, request types.GetPromptRequest) (*types.GetPromptResult, error) {
 	logger.Debug(ctx, "Getting prompt %s from server %s", request.Name, c.name)
 
-	response, err := c.session.GetPrompt(ctx, &mcp.GetPromptParams{
-		Name:      request.Name,
-		Arguments: request.Arguments,
+	var result *types.GetPromptResult
+	err := c.withRetry(ctx, "get prompt", request.Name, func() error {
+		response, err := c.session.GetPrompt(ctx, &mcp.GetPromptParams{
+			Name:      request.Name,
+			Arguments: request.Arguments,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to get prompt %s: %w", request.Name, err)
+		}
+
+		result = &types.GetPromptResult{
+			Description: response.Description,
+			Messages:    response.Messages,
+		}
+		return nil
 	})
 
-	if err != nil {
-		return nil, fmt.Errorf("failed to get prompt %s: %w", request.Name, err)
-	}
-
-	result := &types.GetPromptResult{
-		Description: response.Description,
-		Messages:    response.Messages,
-	}
-
-	return result, nil
+	return result, err
 }
 
 func (c *MCPClient) Close() error {

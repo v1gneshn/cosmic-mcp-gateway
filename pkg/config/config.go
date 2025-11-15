@@ -6,6 +6,21 @@ import (
 	"os"
 )
 
+// Default timeout values (in seconds)
+const (
+	DefaultRequestTimeout        = 300 // 5 minutes
+	DefaultIdleConnTimeout       = 90  // 90 seconds
+	DefaultMaxIdleConns          = 100
+	DefaultMaxIdleConnsPerHost   = 10
+	DefaultMaxConnsPerHost       = 0  // unlimited
+	DefaultKeepAlive             = 30 // 30 seconds
+	DefaultDialTimeout           = 30 // 30 seconds
+	DefaultTLSHandshakeTimeout   = 10 // 10 seconds
+	DefaultResponseHeaderTimeout = 30 // 30 seconds
+	DefaultExpectContinueTimeout = 1  // 1 second
+	DefaultMaxRetries            = 2  // 2 retries (3 total attempts)
+)
+
 type MCPConfig struct {
 	Servers map[string]GatewayConfig `json:"mcpServers"`
 }
@@ -45,6 +60,20 @@ type ServerConfig struct {
 
 	// Authentication
 	Auth *AuthConfig `json:"auth,omitempty"`
+
+	// Timeout configuration (in seconds)
+	// Using pointers to distinguish between unset (nil) and explicitly set to 0
+	RequestTimeout        *int `json:"request_timeout,omitempty"`         // Default: 300 seconds
+	IdleConnTimeout       *int `json:"idle_conn_timeout,omitempty"`       // Default: 90 seconds
+	MaxIdleConns          *int `json:"max_idle_conns,omitempty"`          // Default: 100
+	MaxIdleConnsPerHost   *int `json:"max_idle_conns_per_host,omitempty"` // Default: 10
+	MaxConnsPerHost       *int `json:"max_conns_per_host,omitempty"`      // Default: 0 (unlimited)
+	KeepAlive             *int `json:"keep_alive,omitempty"`              // Default: 30 seconds
+	DialTimeout           *int `json:"dial_timeout,omitempty"`            // Default: 30 seconds
+	TLSHandshakeTimeout   *int `json:"tls_handshake_timeout,omitempty"`   // Default: 10 seconds
+	ResponseHeaderTimeout *int `json:"response_header_timeout,omitempty"` // Default: 30 seconds
+	ExpectContinueTimeout *int `json:"expect_continue_timeout,omitempty"` // Default: 1 second
+	MaxRetries            *int `json:"max_retries,omitempty"`             // Default: 2 retries
 }
 
 type AuthConfig struct {
@@ -86,7 +115,59 @@ func (sc *ServerConfig) Validate() error {
 		return fmt.Errorf("unsupported transport type: %s", sc.Transport)
 	}
 
+	// Set default timeout values if not specified
+	sc.SetDefaults()
+
 	return nil
+}
+
+// SetDefaults sets default values for timeout configurations
+func (sc *ServerConfig) SetDefaults() {
+	if sc.RequestTimeout == nil {
+		val := DefaultRequestTimeout
+		sc.RequestTimeout = &val
+	}
+	if sc.IdleConnTimeout == nil {
+		val := DefaultIdleConnTimeout
+		sc.IdleConnTimeout = &val
+	}
+	if sc.MaxIdleConns == nil {
+		val := DefaultMaxIdleConns
+		sc.MaxIdleConns = &val
+	}
+	if sc.MaxIdleConnsPerHost == nil {
+		val := DefaultMaxIdleConnsPerHost
+		sc.MaxIdleConnsPerHost = &val
+	}
+	if sc.KeepAlive == nil {
+		val := DefaultKeepAlive
+		sc.KeepAlive = &val
+	}
+	if sc.DialTimeout == nil {
+		val := DefaultDialTimeout
+		sc.DialTimeout = &val
+	}
+	if sc.TLSHandshakeTimeout == nil {
+		val := DefaultTLSHandshakeTimeout
+		sc.TLSHandshakeTimeout = &val
+	}
+	if sc.ResponseHeaderTimeout == nil {
+		val := DefaultResponseHeaderTimeout
+		sc.ResponseHeaderTimeout = &val
+	}
+	if sc.ExpectContinueTimeout == nil {
+		val := DefaultExpectContinueTimeout
+		sc.ExpectContinueTimeout = &val
+	}
+	if sc.MaxRetries == nil {
+		val := DefaultMaxRetries
+		sc.MaxRetries = &val
+	}
+	// MaxConnsPerHost can be nil or 0 (both mean unlimited)
+	if sc.MaxConnsPerHost == nil {
+		val := DefaultMaxConnsPerHost
+		sc.MaxConnsPerHost = &val
+	}
 }
 
 func (gc *GatewayConfig) Validate() error {
