@@ -180,6 +180,22 @@ func TestHTTPTransport(t *testing.T) {
 	}
 }
 
+// createTestClientWithConfig is a helper function that creates a test MCPClient
+// with the given config, ensuring it's properly validated with default values set
+func createTestClientWithConfig(t *testing.T, name string, cfg config.ServerConfig) *MCPClient {
+	t.Helper()
+
+	// Validate and normalize the config (sets defaults and validates required fields)
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Failed to validate config: %v", err)
+	}
+
+	return &MCPClient{
+		name:   name,
+		config: cfg,
+	}
+}
+
 // TestAuthTransport tests authentication headers
 func TestAuthTransport(t *testing.T) {
 	cfg := config.ServerConfig{
@@ -194,15 +210,7 @@ func TestAuthTransport(t *testing.T) {
 		},
 	}
 
-	// Validate config to set default values for timeout fields
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Failed to validate config: %v", err)
-	}
-
-	client := &MCPClient{
-		name:   "auth-test",
-		config: cfg,
-	}
+	client := createTestClientWithConfig(t, "auth-test", cfg)
 
 	httpClient := client.buildHTTPClient()
 	if httpClient == nil {
@@ -432,15 +440,7 @@ func TestBuildHTTPClient(t *testing.T) {
 		},
 	}
 
-	// Validate config to set default values for timeout fields
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Failed to validate config: %v", err)
-	}
-
-	client := &MCPClient{
-		name:   "test-client",
-		config: cfg,
-	}
+	client := createTestClientWithConfig(t, "test-client", cfg)
 
 	httpClient := client.buildHTTPClient()
 
@@ -565,15 +565,7 @@ func TestCreateSSETransport(t *testing.T) {
 		},
 	}
 
-	// Validate config to set default values for timeout fields
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Failed to validate config: %v", err)
-	}
-
-	client := &MCPClient{
-		name:   "test-client",
-		config: cfg,
-	}
+	client := createTestClientWithConfig(t, "test-client", cfg)
 
 	ctx := context.Background()
 	transport, err := client.createSSETransport(ctx)
@@ -629,15 +621,7 @@ func TestCreateStreamableHTTPTransport(t *testing.T) {
 		},
 	}
 
-	// Validate config to set default values for timeout fields
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Failed to validate config: %v", err)
-	}
-
-	client := &MCPClient{
-		name:   "test-client",
-		config: cfg,
-	}
+	client := createTestClientWithConfig(t, "test-client", cfg)
 
 	ctx := context.Background()
 	transport, err := client.createStreamableHTTPTransport(ctx)
