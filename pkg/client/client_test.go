@@ -194,6 +194,11 @@ func TestAuthTransport(t *testing.T) {
 		},
 	}
 
+	// Validate config to set default values for timeout fields
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Failed to validate config: %v", err)
+	}
+
 	client := &MCPClient{
 		name:   "auth-test",
 		config: cfg,
@@ -427,6 +432,11 @@ func TestBuildHTTPClient(t *testing.T) {
 		},
 	}
 
+	// Validate config to set default values for timeout fields
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Failed to validate config: %v", err)
+	}
+
 	client := &MCPClient{
 		name:   "test-client",
 		config: cfg,
@@ -555,6 +565,11 @@ func TestCreateSSETransport(t *testing.T) {
 		},
 	}
 
+	// Validate config to set default values for timeout fields
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Failed to validate config: %v", err)
+	}
+
 	client := &MCPClient{
 		name:   "test-client",
 		config: cfg,
@@ -612,6 +627,11 @@ func TestCreateStreamableHTTPTransport(t *testing.T) {
 			Type:  "bearer",
 			Token: "bearer-token-xyz",
 		},
+	}
+
+	// Validate config to set default values for timeout fields
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Failed to validate config: %v", err)
 	}
 
 	client := &MCPClient{
