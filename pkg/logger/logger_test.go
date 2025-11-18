@@ -2,6 +2,7 @@ package logger
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -299,6 +300,107 @@ func TestClose(t *testing.T) {
 	// Multiple closes should not panic
 	Close()
 	Close()
+}
+
+// TestConsoleLogOnlyErrorsToStderr verifies that when console logging is enabled,
+// only ERROR and FATAL level logs are written to stderr, not INFO and WARN messages.
+// This ensures MCP clients don't misinterpret INFO/WARN logs as errors.
+func TestConsoleLogOnlyErrorsToStderr(t *testing.T) {
+	// Create temp directory for test logs
+	tempDir, err := os.MkdirTemp("", "logger-stderr-test-*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	logFile := filepath.Join(tempDir, "test.log")
+
+	// Create a pipe to capture stderr
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Failed to create pipe: %v", err)
+	}
+	os.Stderr = w
+
+	// Channel to collect stderr output
+	stderrChan := make(chan string)
+	go func() {
+		var buf strings.Builder
+		_, _ = io.Copy(&buf, r)
+		stderrChan <- buf.String()
+	}()
+
+	// Initialize logger with console logging enabled
+	config := &Config{
+		LogFile:    logFile,
+		MaxSize:    1,
+		MaxBackups: 1,
+		MaxAge:     1,
+		Compress:   false,
+		ConsoleLog: true, // Enable console logging
+		DebugLevel: true,
+	}
+
+	err = Initialize(config)
+	if err != nil {
+		w.Close()
+		os.Stderr = oldStderr
+		t.Fatalf("Failed to initialize logger: %v", err)
+	}
+
+	ctx := context.Background()
+
+	// Log messages at different levels
+	Info(ctx, "Info message should NOT be on stderr")
+	Debug(ctx, "Debug message should NOT be on stderr")
+	Warn(ctx, "Warn message should NOT be on stderr")
+	Error(ctx, "Error message SHOULD be on stderr")
+
+	// Close logger and restore stderr
+	Close()
+	w.Close()
+	os.Stderr = oldStderr
+
+	// Get stderr output
+	stderrOutput := <-stderrChan
+
+	// Verify stderr only contains ERROR level messages
+	if strings.Contains(stderrOutput, "Info message should NOT be on stderr") {
+		t.Error("INFO message should not appear on stderr")
+	}
+	if strings.Contains(stderrOutput, "Debug message should NOT be on stderr") {
+		t.Error("DEBUG message should not appear on stderr")
+	}
+	if strings.Contains(stderrOutput, "Warn message should NOT be on stderr") {
+		t.Error("WARN message should not appear on stderr")
+	}
+	if !strings.Contains(stderrOutput, "Error message SHOULD be on stderr") {
+		t.Error("ERROR message should appear on stderr")
+	}
+
+	// Give some time for file logs to be written
+	time.Sleep(100 * time.Millisecond)
+
+	// Verify file still contains all log levels
+	content, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("Failed to read log file: %v", err)
+	}
+
+	logContent := string(content)
+	if !strings.Contains(logContent, "Info message should NOT be on stderr") {
+		t.Error("INFO message should be in log file")
+	}
+	if !strings.Contains(logContent, "Debug message should NOT be on stderr") {
+		t.Error("DEBUG message should be in log file")
+	}
+	if !strings.Contains(logContent, "Warn message should NOT be on stderr") {
+		t.Error("WARN message should be in log file")
+	}
+	if !strings.Contains(logContent, "Error message SHOULD be on stderr") {
+		t.Error("ERROR message should be in log file")
+	}
 }
 
 // BenchmarkLogging benchmarks logging performance

@@ -98,11 +98,12 @@ func Initialize(cfg *Config) error {
 	cores := []zapcore.Core{fileCore}
 
 	// Console core if enabled (use stderr to avoid interfering with stdout MCP protocol)
+	// Only log ERROR and FATAL to stderr to prevent INFO/WARN from being marked as errors by MCP clients
 	if cfg.ConsoleLog {
 		consoleCore := zapcore.NewCore(
 			zapcore.NewConsoleEncoder(consoleEncoderConfig),
 			zapcore.AddSync(os.Stderr),
-			level,
+			zapcore.ErrorLevel, // Only ERROR and FATAL go to stderr
 		)
 		cores = append(cores, consoleCore)
 	}
