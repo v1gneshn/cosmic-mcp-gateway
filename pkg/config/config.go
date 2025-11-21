@@ -65,19 +65,18 @@ type ServerConfig struct {
 	// Authentication
 	Auth *AuthConfig `json:"auth,omitempty" toml:"auth,omitempty"`
 
-	// Timeout configuration (in seconds)
-	// Using pointers to distinguish between unset (nil) and explicitly set to 0
-	RequestTimeout        *int `json:"request_timeout,omitempty"`         // Default: 300 seconds
-	IdleConnTimeout       *int `json:"idle_conn_timeout,omitempty"`       // Default: 90 seconds
-	MaxIdleConns          *int `json:"max_idle_conns,omitempty"`          // Default: 100
-	MaxIdleConnsPerHost   *int `json:"max_idle_conns_per_host,omitempty"` // Default: 10
-	MaxConnsPerHost       *int `json:"max_conns_per_host,omitempty"`      // Default: 0 (unlimited)
-	KeepAlive             *int `json:"keep_alive,omitempty"`              // Default: 30 seconds
-	DialTimeout           *int `json:"dial_timeout,omitempty"`            // Default: 30 seconds
-	TLSHandshakeTimeout   *int `json:"tls_handshake_timeout,omitempty"`   // Default: 10 seconds
-	ResponseHeaderTimeout *int `json:"response_header_timeout,omitempty"` // Default: 30 seconds
-	ExpectContinueTimeout *int `json:"expect_continue_timeout,omitempty"` // Default: 1 second
-	MaxRetries            *int `json:"max_retries,omitempty"`             // Default: 2 retries
+	// Timeout and connection configuration
+	RequestTimeout        *int `json:"requestTimeout,omitempty" toml:"request_timeout,omitempty"`
+	IdleConnTimeout       *int `json:"idleConnTimeout,omitempty" toml:"idle_conn_timeout,omitempty"`
+	MaxIdleConns          *int `json:"maxIdleConns,omitempty" toml:"max_idle_conns,omitempty"`
+	MaxIdleConnsPerHost   *int `json:"maxIdleConnsPerHost,omitempty" toml:"max_idle_conns_per_host,omitempty"`
+	KeepAlive             *int `json:"keepAlive,omitempty" toml:"keep_alive,omitempty"`
+	DialTimeout           *int `json:"dialTimeout,omitempty" toml:"dial_timeout,omitempty"`
+	TLSHandshakeTimeout   *int `json:"tlsHandshakeTimeout,omitempty" toml:"tls_handshake_timeout,omitempty"`
+	ResponseHeaderTimeout *int `json:"responseHeaderTimeout,omitempty" toml:"response_header_timeout,omitempty"`
+	ExpectContinueTimeout *int `json:"expectContinueTimeout,omitempty" toml:"expect_continue_timeout,omitempty"`
+	MaxRetries            *int `json:"maxRetries,omitempty" toml:"max_retries,omitempty"`
+	MaxConnsPerHost       *int `json:"maxConnsPerHost,omitempty" toml:"max_conns_per_host,omitempty"`
 }
 
 type AuthConfig struct {
