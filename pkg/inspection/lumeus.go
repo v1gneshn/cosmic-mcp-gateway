@@ -8,12 +8,59 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
+
+// CacheEntry represents a cached MCP event
+type CacheEntry struct {
+	Log       *UserActivityLog
+	Timestamp time.Time
+}
+
+var (
+	mcpEventCache       = make(map[string]*CacheEntry)
+	cacheMutex          sync.Mutex
+	cacheCleanupStarted bool
+)
+
+// startCacheCleanup starts a background goroutine to clean up stale cache entries
+func startCacheCleanup(ctx context.Context) {
+	cacheMutex.Lock()
+	if cacheCleanupStarted {
+		cacheMutex.Unlock()
+		return
+	}
+	cacheCleanupStarted = true
+	cacheMutex.Unlock()
+
+	go func() {
+		ticker := time.NewTicker(1 * time.Minute)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cacheMutex.Lock()
+				now := time.Now()
+				for id, entry := range mcpEventCache {
+					// Remove entries older than 5 minutes
+					if now.Sub(entry.Timestamp) > 5*time.Minute {
+						logger.Debug(ctx, "Cleaning up stale cache entry: %s", id)
+						delete(mcpEventCache, id)
+					}
+				}
+				cacheMutex.Unlock()
+			}
+		}
+	}()
+}
 
 // GetSourceURL returns the appropriate source URL based on app-type
 func (c *LumeusClient) GetSourceURL(appType string) string {
@@ -102,6 +149,9 @@ func NewLumeusClient(config Config) (*LumeusClient, error) {
 	} else if port != "" {
 		baseURL = fmt.Sprintf("http://localhost:%s", port)
 	}
+
+	// Start cache cleanup goroutine
+	startCacheCleanup(context.Background())
 
 	return &LumeusClient{
 		baseURL: baseURL,
@@ -284,67 +334,142 @@ func (c *LumeusClient) GetName() string {
 func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error {
 	logger.Debug(ctx, "Inspecting tool call for server: %s, tool: %s", serverName, toolName)
 
-	// Generate a single shared UUID for request/response pair (same ID for stitching)
-	sharedUUID := uuid.New().String()
-
-	// First, send the request log matching Python plugin format exactly
-	reqLog := UserActivityLog{
-		UUID:                      sharedUUID,
-		EventType:                 "Request",
-		Source:                    c.GetSourceURL(appType),
-		AccessTypes:               []string{"Call Tool"},
-		FinalAction:               "Monitor",
-		FirewallPolicyApplied:     false,
-		Host:                      c.hostname,
-		MCPServer:                 serverName,
-		ActivityAdditionalDetails: []interface{}{},
-		Detections:                []string{},
+	// Check if there's a cached request by looking for the most recent entry for this server/tool
+	var cachedUUID string
+	if response != nil {
+		// This is response phase, look for cached request
+		cacheMutex.Lock()
+		for uuid, entry := range mcpEventCache {
+			if entry.Log.MCPServer == serverName &&
+				strings.Contains(entry.Log.ReqPrompt, toolName) &&
+				time.Since(entry.Timestamp) < 30*time.Second { // Only look for recent requests
+				cachedUUID = uuid
+				break
+			}
+		}
+		cacheMutex.Unlock()
 	}
 
-	// Format request prompt to match lumeus-gateway format exactly
-	reqPrompt := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
+	// If response is nil, this is the request phase
+	if response == nil {
+		// Generate UUID for this request
+		sharedUUID := uuid.New().String()
 
-	// Add formatted parameters exactly like lumeus-gateway Python plugin
-	if request != nil && len(request.Params.Arguments) > 0 {
-		var args map[string]interface{}
-		if err := json.Unmarshal(request.Params.Arguments, &args); err == nil && len(args) > 0 {
-			reqPrompt += "\nParameters:"
-			for paramName, paramValue := range args {
-				// Convert complex values to string representation exactly like Python
-				var paramStr string
-				switch v := paramValue.(type) {
-				case map[string]interface{}, []interface{}:
-					paramStr = fmt.Sprintf("%v", v)
-				default:
-					paramStr = fmt.Sprintf("%v", v)
+		// Format request prompt to match lumeus-gateway format exactly
+		reqPrompt := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
+
+		// Add formatted parameters exactly like lumeus-gateway Python plugin
+		if request != nil && len(request.Params.Arguments) > 0 {
+			var args map[string]interface{}
+			if err := json.Unmarshal(request.Params.Arguments, &args); err == nil && len(args) > 0 {
+				reqPrompt += "\nParameters:"
+				for paramName, paramValue := range args {
+					// Convert complex values to string representation exactly like Python
+					var paramStr string
+					switch v := paramValue.(type) {
+					case map[string]interface{}, []interface{}:
+						paramStr = fmt.Sprintf("%v", v)
+					default:
+						paramStr = fmt.Sprintf("%v", v)
+					}
+					reqPrompt += fmt.Sprintf("\n\t%s: %s", paramName, paramStr)
 				}
-				reqPrompt += fmt.Sprintf("\n\t%s: %s", paramName, paramStr)
+			} else {
+				reqPrompt += "\nParameters:\n\tNone"
 			}
 		} else {
 			reqPrompt += "\nParameters:\n\tNone"
 		}
-	} else {
-		reqPrompt += "\nParameters:\n\tNone"
-	}
 
-	reqLog.ReqPrompt = reqPrompt
-
-	// Send request log
-	if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
-		if err == ErrInspectionBlocked {
-			logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
-			return err
+		reqLog := UserActivityLog{
+			UUID:                      sharedUUID,
+			EventType:                 "Request",
+			Source:                    c.GetSourceURL(appType),
+			AccessTypes:               []string{"Call Tool"},
+			FinalAction:               "Monitor",
+			FirewallPolicyApplied:     false,
+			Host:                      c.hostname,
+			MCPServer:                 serverName,
+			ActivityAdditionalDetails: []interface{}{},
+			Detections:                []string{},
+			ReqPrompt:                 reqPrompt,
 		}
-		logger.Warn(ctx, "Tool call request inspection error for %s/%s: %v", serverName, toolName, err)
+
+		// Send request log to check if it should be blocked
+		if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+			if err == ErrInspectionBlocked {
+				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked for %s/%s", serverName, toolName)
+				return err
+			}
+			logger.Warn(ctx, "Tool call request inspection error for %s/%s: %v", serverName, toolName, err)
+		}
+
+		// If FinalAction is "deny", send immediately, otherwise cache it
+		if reqLog.FinalAction == "deny" {
+			logger.Debug(ctx, "Request denied, sending immediately without caching")
+			if err := c.sendInspectionRequest(ctx, reqLog); err != nil && err != ErrInspectionBlocked {
+				logger.Warn(ctx, "Error sending denied request log: %v", err)
+			}
+		} else {
+			// Cache the request log for merging with response later
+			cacheMutex.Lock()
+			mcpEventCache[sharedUUID] = &CacheEntry{
+				Log:       &reqLog,
+				Timestamp: time.Now(),
+			}
+			cacheMutex.Unlock()
+			logger.Debug(ctx, "Cached request log with UUID: %s", sharedUUID)
+		}
+
+		return nil
 	}
 
-	// Then send response log if response is present (matching Python plugin exactly)
-	if response != nil {
+	// This is the response phase - try to find cached request
+	cacheMutex.Lock()
+	cachedEntry, exists := mcpEventCache[cachedUUID]
+	if exists {
+		delete(mcpEventCache, cachedUUID)
+	}
+	cacheMutex.Unlock()
+
+	if exists && cachedEntry != nil {
+		// Merge response data with cached request
+		logger.Debug(ctx, "Found cached request, merging with response for UUID: %s", cachedUUID)
+
+		// Extract response content
+		resp := "test" // Default fallback
+		if bodies := extractBodyContentFromResponse(response); len(bodies) > 0 {
+			resp = strings.Join(bodies, "\n---\n")
+		}
+
+		// Update the cached log with response data
+		cachedEntry.Log.RespPrompt = &resp
+		cachedEntry.Log.EventType = "Response" // Change event type to Response for the merged log
+
+		// Send the merged log
+		if err := c.sendInspectionRequest(ctx, *cachedEntry.Log); err != nil {
+			if err == ErrInspectionBlocked {
+				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
+				return err
+			}
+			logger.Warn(ctx, "Tool call merged log inspection error for %s/%s: %v", serverName, toolName, err)
+		}
+	} else {
+		// No cached request found - this shouldn't normally happen, but send response as standalone
+		logger.Warn(ctx, "No cached request found for %s/%s, sending response as standalone", serverName, toolName)
+
+		sharedUUID := uuid.New().String()
+		resp := "test"
+		if bodies := extractBodyContentFromResponse(response); len(bodies) > 0 {
+			resp = strings.Join(bodies, "\n---\n")
+		}
+
 		respLog := UserActivityLog{
 			UUID:                      sharedUUID,
 			EventType:                 "Response",
 			Source:                    c.GetSourceURL(appType),
-			ReqPrompt:                 "MCP server response", // Matches Python plugin line 186
+			ReqPrompt:                 "MCP server response",
+			RespPrompt:                &resp,
 			AccessTypes:               []string{"Call Tool"},
 			FinalAction:               "Monitor",
 			FirewallPolicyApplied:     false,
@@ -354,17 +479,6 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 			Detections:                []string{},
 		}
 
-		// Extract response content using optimized extraction
-		resp := "test" // Default fallback like Python plugin line 170
-
-		// Extract bodies directly from response - optimized path
-		if bodies := extractBodyContentFromResponse(response); len(bodies) > 0 {
-			resp = strings.Join(bodies, "\n---\n")
-		}
-
-		respLog.RespPrompt = &resp
-
-		// Send response log
 		if err := c.sendInspectionRequest(ctx, respLog); err != nil {
 			if err == ErrInspectionBlocked {
 				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
