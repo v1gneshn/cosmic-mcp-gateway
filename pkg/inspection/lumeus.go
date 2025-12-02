@@ -25,42 +25,76 @@ const (
 
 // CacheEntry represents a cached MCP event
 type CacheEntry struct {
+	UUID      string
 	Log       *UserActivityLog
 	Timestamp time.Time
 }
 
+// cacheKey creates a composite key for O(1) cache lookups
+func cacheKey(serverName, toolName string) string {
+	return fmt.Sprintf("%s::%s", serverName, toolName)
+}
+
 var (
+	// Primary cache: serverName::toolName -> CacheEntry for O(1) lookup
 	mcpEventCache = make(map[string]*CacheEntry)
-	cacheMutex    sync.Mutex
+	cacheMutex    sync.RWMutex
 	cleanupOnce   sync.Once
+	cleanupCancel context.CancelFunc
 )
 
 // startCacheCleanup starts a background goroutine to clean up stale cache entries
 func startCacheCleanup(ctx context.Context) {
 	cleanupOnce.Do(func() {
+		// Create a cancellable context for graceful shutdown
+		cleanupCtx, cancel := context.WithCancel(ctx)
+		cleanupCancel = cancel
+
 		go func() {
 			ticker := time.NewTicker(cacheCleanupInterval)
 			defer ticker.Stop()
 
 			for {
 				select {
-				case <-ctx.Done():
+				case <-cleanupCtx.Done():
 					return
 				case <-ticker.C:
-					cacheMutex.Lock()
+					// Minimize lock contention: collect stale keys first, then delete
 					now := time.Now()
-					for id, entry := range mcpEventCache {
-						// Remove entries older than configured TTL
+					var staleKeys []string
+
+					// Read lock to collect stale keys
+					cacheMutex.RLock()
+					for key, entry := range mcpEventCache {
 						if now.Sub(entry.Timestamp) > cacheEntryTTL {
-							logger.Debug(ctx, "Cleaning up stale cache entry: %s", id)
-							delete(mcpEventCache, id)
+							staleKeys = append(staleKeys, key)
 						}
 					}
-					cacheMutex.Unlock()
+					cacheMutex.RUnlock()
+
+					// Write lock only for deletion
+					if len(staleKeys) > 0 {
+						cacheMutex.Lock()
+						for _, key := range staleKeys {
+							// Double-check entry still exists and is stale (could have been updated)
+							if entry, exists := mcpEventCache[key]; exists && now.Sub(entry.Timestamp) > cacheEntryTTL {
+								logger.Debug(cleanupCtx, "Cleaning up stale cache entry: %s", key)
+								delete(mcpEventCache, key)
+							}
+						}
+						cacheMutex.Unlock()
+					}
 				}
 			}
 		}()
 	})
+}
+
+// stopCacheCleanup stops the background cleanup goroutine gracefully
+func stopCacheCleanup() {
+	if cleanupCancel != nil {
+		cleanupCancel()
+	}
 }
 
 // GetSourceURL returns the appropriate source URL based on app-type
@@ -335,34 +369,8 @@ func (c *LumeusClient) GetName() string {
 func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string, request *mcp.CallToolRequest, response *mcp.CallToolResult, appType string) error {
 	logger.Debug(ctx, "Inspecting tool call for server: %s, tool: %s", serverName, toolName)
 
-	// Check if there's a cached request by looking for the most recent entry for this server/tool
-	var cachedUUID string
-	if response != nil {
-		// This is response phase, look for cached request
-		cacheMutex.Lock()
-		var mostRecentEntry *CacheEntry
-		var mostRecentUUID string
-		var mostRecentTime time.Time
-		
-		for uuid, entry := range mcpEventCache {
-			// Match by server name and exact tool name in the formatted prompt
-			expectedPromptPrefix := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
-			if entry.Log.MCPServer == serverName &&
-				strings.HasPrefix(entry.Log.ReqPrompt, expectedPromptPrefix) &&
-				time.Since(entry.Timestamp) < cacheMatchWindow {
-				// Keep track of the most recent matching entry
-				if mostRecentEntry == nil || entry.Timestamp.After(mostRecentTime) {
-					mostRecentEntry = entry
-					mostRecentUUID = uuid
-					mostRecentTime = entry.Timestamp
-				}
-			}
-		}
-		if mostRecentEntry != nil {
-			cachedUUID = mostRecentUUID
-		}
-		cacheMutex.Unlock()
-	}
+	// Create composite key for O(1) cache lookup
+	key := cacheKey(serverName, toolName)
 
 	// If response is nil, this is the request phase
 	if response == nil {
@@ -418,27 +426,38 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 			logger.Warn(ctx, "Tool call request inspection error for %s/%s: %v", serverName, toolName, err)
 		}
 
-		// Cache the request log for merging with response later
+		// Cache the request log for merging with response later using composite key
 		// Blocked requests already returned early above, so we only cache allowed requests
 		cacheMutex.Lock()
-		mcpEventCache[sharedUUID] = &CacheEntry{
+		mcpEventCache[key] = &CacheEntry{
+			UUID:      sharedUUID,
 			Log:       &reqLog,
 			Timestamp: time.Now(),
 		}
 		cacheMutex.Unlock()
-		logger.Debug(ctx, "Cached request log with UUID: %s", sharedUUID)
+		logger.Debug(ctx, "Cached request log with key: %s, UUID: %s", key, sharedUUID)
 
 		return nil
 	}
 
-	// This is the response phase - try to find cached request
-	cacheMutex.Lock()
-	cachedEntry, exists := mcpEventCache[cachedUUID]
-	cacheMutex.Unlock()
+	// This is the response phase - try to find cached request using composite key for O(1) lookup
+	cacheMutex.RLock()
+	cachedEntry, exists := mcpEventCache[key]
+	cacheMutex.RUnlock()
+
+	if exists && cachedEntry != nil {
+		// Verify the cached entry is still recent (within match window)
+		if time.Since(cachedEntry.Timestamp) > cacheMatchWindow {
+			logger.Warn(ctx, "Cached request for %s/%s is stale (age: %v), sending response as standalone", 
+				serverName, toolName, time.Since(cachedEntry.Timestamp))
+			exists = false
+		}
+	}
 
 	if exists && cachedEntry != nil {
 		// Merge response data with cached request
-		logger.Debug(ctx, "Found cached request, merging with response for UUID: %s", cachedUUID)
+		logger.Debug(ctx, "Found cached request, merging with response for %s/%s (UUID: %s)", 
+			serverName, toolName, cachedEntry.UUID)
 
 		// Extract response content
 		resp := "test" // Default fallback
@@ -462,9 +481,9 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 		} else {
 			// Only delete from cache after successful send
 			cacheMutex.Lock()
-			delete(mcpEventCache, cachedUUID)
+			delete(mcpEventCache, key)
 			cacheMutex.Unlock()
-			logger.Debug(ctx, "Successfully sent merged log and removed from cache: %s", cachedUUID)
+			logger.Debug(ctx, "Successfully sent merged log and removed from cache: %s", key)
 		}
 	} else {
 		// No cached request found - this shouldn't normally happen, but send response as standalone
