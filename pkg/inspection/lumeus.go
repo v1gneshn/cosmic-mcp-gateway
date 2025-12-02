@@ -16,6 +16,13 @@ import (
 	"github.com/okulis/cosmic-mcp-gateway/pkg/logger"
 )
 
+// Cache configuration constants
+const (
+	cacheCleanupInterval = 1 * time.Minute
+	cacheEntryTTL        = 5 * time.Minute
+	cacheMatchWindow     = 30 * time.Second
+)
+
 // CacheEntry represents a cached MCP event
 type CacheEntry struct {
 	Log       *UserActivityLog
@@ -23,43 +30,37 @@ type CacheEntry struct {
 }
 
 var (
-	mcpEventCache       = make(map[string]*CacheEntry)
-	cacheMutex          sync.Mutex
-	cacheCleanupStarted bool
+	mcpEventCache = make(map[string]*CacheEntry)
+	cacheMutex    sync.Mutex
+	cleanupOnce   sync.Once
 )
 
 // startCacheCleanup starts a background goroutine to clean up stale cache entries
 func startCacheCleanup(ctx context.Context) {
-	cacheMutex.Lock()
-	if cacheCleanupStarted {
-		cacheMutex.Unlock()
-		return
-	}
-	cacheCleanupStarted = true
-	cacheMutex.Unlock()
+	cleanupOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(cacheCleanupInterval)
+			defer ticker.Stop()
 
-	go func() {
-		ticker := time.NewTicker(1 * time.Minute)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				cacheMutex.Lock()
-				now := time.Now()
-				for id, entry := range mcpEventCache {
-					// Remove entries older than 5 minutes
-					if now.Sub(entry.Timestamp) > 5*time.Minute {
-						logger.Debug(ctx, "Cleaning up stale cache entry: %s", id)
-						delete(mcpEventCache, id)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					cacheMutex.Lock()
+					now := time.Now()
+					for id, entry := range mcpEventCache {
+						// Remove entries older than configured TTL
+						if now.Sub(entry.Timestamp) > cacheEntryTTL {
+							logger.Debug(ctx, "Cleaning up stale cache entry: %s", id)
+							delete(mcpEventCache, id)
+						}
 					}
+					cacheMutex.Unlock()
 				}
-				cacheMutex.Unlock()
 			}
-		}
-	}()
+		}()
+	})
 }
 
 // GetSourceURL returns the appropriate source URL based on app-type
@@ -339,13 +340,26 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	if response != nil {
 		// This is response phase, look for cached request
 		cacheMutex.Lock()
+		var mostRecentEntry *CacheEntry
+		var mostRecentUUID string
+		var mostRecentTime time.Time
+		
 		for uuid, entry := range mcpEventCache {
+			// Match by server name and exact tool name in the formatted prompt
+			expectedPromptPrefix := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
 			if entry.Log.MCPServer == serverName &&
-				strings.Contains(entry.Log.ReqPrompt, toolName) &&
-				time.Since(entry.Timestamp) < 30*time.Second { // Only look for recent requests
-				cachedUUID = uuid
-				break
+				strings.HasPrefix(entry.Log.ReqPrompt, expectedPromptPrefix) &&
+				time.Since(entry.Timestamp) < cacheMatchWindow {
+				// Keep track of the most recent matching entry
+				if mostRecentEntry == nil || entry.Timestamp.After(mostRecentTime) {
+					mostRecentEntry = entry
+					mostRecentUUID = uuid
+					mostRecentTime = entry.Timestamp
+				}
 			}
+		}
+		if mostRecentEntry != nil {
+			cachedUUID = mostRecentUUID
 		}
 		cacheMutex.Unlock()
 	}
@@ -404,22 +418,15 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 			logger.Warn(ctx, "Tool call request inspection error for %s/%s: %v", serverName, toolName, err)
 		}
 
-		// If FinalAction is "deny", send immediately, otherwise cache it
-		if reqLog.FinalAction == "deny" {
-			logger.Debug(ctx, "Request denied, sending immediately without caching")
-			if err := c.sendInspectionRequest(ctx, reqLog); err != nil && err != ErrInspectionBlocked {
-				logger.Warn(ctx, "Error sending denied request log: %v", err)
-			}
-		} else {
-			// Cache the request log for merging with response later
-			cacheMutex.Lock()
-			mcpEventCache[sharedUUID] = &CacheEntry{
-				Log:       &reqLog,
-				Timestamp: time.Now(),
-			}
-			cacheMutex.Unlock()
-			logger.Debug(ctx, "Cached request log with UUID: %s", sharedUUID)
+		// Cache the request log for merging with response later
+		// Blocked requests already returned early above, so we only cache allowed requests
+		cacheMutex.Lock()
+		mcpEventCache[sharedUUID] = &CacheEntry{
+			Log:       &reqLog,
+			Timestamp: time.Now(),
 		}
+		cacheMutex.Unlock()
+		logger.Debug(ctx, "Cached request log with UUID: %s", sharedUUID)
 
 		return nil
 	}
@@ -427,9 +434,6 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	// This is the response phase - try to find cached request
 	cacheMutex.Lock()
 	cachedEntry, exists := mcpEventCache[cachedUUID]
-	if exists {
-		delete(mcpEventCache, cachedUUID)
-	}
 	cacheMutex.Unlock()
 
 	if exists && cachedEntry != nil {
@@ -450,9 +454,17 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 		if err := c.sendInspectionRequest(ctx, *cachedEntry.Log); err != nil {
 			if err == ErrInspectionBlocked {
 				logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked for %s/%s", serverName, toolName)
+				// Don't delete from cache on error - let cleanup handle it
 				return err
 			}
 			logger.Warn(ctx, "Tool call merged log inspection error for %s/%s: %v", serverName, toolName, err)
+			// Don't delete from cache on error - let cleanup handle it or retry may be possible
+		} else {
+			// Only delete from cache after successful send
+			cacheMutex.Lock()
+			delete(mcpEventCache, cachedUUID)
+			cacheMutex.Unlock()
+			logger.Debug(ctx, "Successfully sent merged log and removed from cache: %s", cachedUUID)
 		}
 	} else {
 		// No cached request found - this shouldn't normally happen, but send response as standalone
