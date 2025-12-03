@@ -221,15 +221,17 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 		callCount++
 
 		if callCount == 1 {
-			// First call should be Request event
+			// First call: Request event (from pre-call inspection)
 			assert.Equal(t, "Request", request.EventType)
 			assert.Contains(t, request.ReqPrompt, "test-server")
 			assert.Contains(t, request.ReqPrompt, "test_tool")
 			assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
 		} else if callCount == 2 {
-			// Second call should be Response event
+			// Second call: Merged Response event (contains both request and response data)
 			assert.Equal(t, "Response", request.EventType)
-			assert.Equal(t, "MCP server response", request.ReqPrompt)
+			// ReqPrompt should contain the original request info (merged from cache)
+			assert.Contains(t, request.ReqPrompt, "test-server")
+			assert.Contains(t, request.ReqPrompt, "test_tool")
 			assert.NotNil(t, request.RespPrompt)
 			assert.Contains(t, *request.RespPrompt, "Tool executed successfully")
 			assert.Equal(t, []string{"Call Tool"}, request.AccessTypes)
@@ -254,7 +256,7 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 
 	// Create test request and response
 	arguments, _ := json.Marshal(map[string]interface{}{"arg1": "value1"})
-	request := &mcp.CallToolRequest{
+	toolRequest := &mcp.CallToolRequest{
 		Params: &mcp.CallToolParamsRaw{
 			Name:      "test_tool",
 			Arguments: arguments,
@@ -264,17 +266,24 @@ func TestLumeusClient_InspectCallTool_Success(t *testing.T) {
 	textContent := &mcp.TextContent{
 		Text: "Tool executed successfully",
 	}
-	response := &mcp.CallToolResult{
+	toolResponse := &mcp.CallToolResult{
 		Content: []mcp.Content{textContent},
 		IsError: false,
 	}
 
-	// Execute the test
 	ctx := context.Background()
-	err = client.InspectCallTool(ctx, "test-server", "test_tool", request, response, "")
 
-	// Assertions
+	// Test the actual gateway flow:
+	// 1. Pre-call inspection (request only, response=nil) - caches the request
+	err = client.InspectCallTool(ctx, "test-server", "test_tool", toolRequest, nil, "")
 	assert.NoError(t, err)
+
+	// 2. Post-call inspection (with response) - merges with cached request and sends
+	err = client.InspectCallTool(ctx, "test-server", "test_tool", toolRequest, toolResponse, "")
+	assert.NoError(t, err)
+
+	// Should have received exactly 2 calls: one for request, one for merged response
+	assert.Equal(t, 2, callCount, "Should receive 2 calls: request inspection + merged response")
 }
 
 func TestLumeusClient_IsEnabled(t *testing.T) {

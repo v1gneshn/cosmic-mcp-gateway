@@ -40,23 +40,18 @@ var (
 	mcpEventCache = make(map[string]*CacheEntry)
 	cacheMutex    sync.RWMutex
 	cleanupOnce   sync.Once
-	cleanupCancel context.CancelFunc
 )
 
 // startCacheCleanup starts a background goroutine to clean up stale cache entries
 func startCacheCleanup(ctx context.Context) {
 	cleanupOnce.Do(func() {
-		// Create a cancellable context for graceful shutdown
-		cleanupCtx, cancel := context.WithCancel(ctx)
-		cleanupCancel = cancel
-
 		go func() {
 			ticker := time.NewTicker(cacheCleanupInterval)
 			defer ticker.Stop()
 
 			for {
 				select {
-				case <-cleanupCtx.Done():
+				case <-ctx.Done():
 					return
 				case <-ticker.C:
 					// Minimize lock contention: collect stale keys first, then delete
@@ -78,7 +73,7 @@ func startCacheCleanup(ctx context.Context) {
 						for _, key := range staleKeys {
 							// Double-check entry still exists and is stale (could have been updated)
 							if entry, exists := mcpEventCache[key]; exists && now.Sub(entry.Timestamp) > cacheEntryTTL {
-								logger.Debug(cleanupCtx, "Cleaning up stale cache entry: %s", key)
+								logger.Debug(ctx, "Cleaning up stale cache entry: %s", key)
 								delete(mcpEventCache, key)
 							}
 						}
@@ -88,13 +83,6 @@ func startCacheCleanup(ctx context.Context) {
 			}
 		}()
 	})
-}
-
-// stopCacheCleanup stops the background cleanup goroutine gracefully
-func stopCacheCleanup() {
-	if cleanupCancel != nil {
-		cleanupCancel()
-	}
 }
 
 // GetSourceURL returns the appropriate source URL based on app-type
@@ -448,7 +436,7 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 	if exists && cachedEntry != nil {
 		// Verify the cached entry is still recent (within match window)
 		if time.Since(cachedEntry.Timestamp) > cacheMatchWindow {
-			logger.Warn(ctx, "Cached request for %s/%s is stale (age: %v), sending response as standalone", 
+			logger.Warn(ctx, "Cached request for %s/%s is stale (age: %v), sending response as standalone",
 				serverName, toolName, time.Since(cachedEntry.Timestamp))
 			exists = false
 		}
@@ -456,7 +444,7 @@ func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, t
 
 	if exists && cachedEntry != nil {
 		// Merge response data with cached request
-		logger.Debug(ctx, "Found cached request, merging with response for %s/%s (UUID: %s)", 
+		logger.Debug(ctx, "Found cached request, merging with response for %s/%s (UUID: %s)",
 			serverName, toolName, cachedEntry.UUID)
 
 		// Extract response content
