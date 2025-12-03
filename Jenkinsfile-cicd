@@ -28,6 +28,7 @@ pipeline {
         // Git Configuration
         GIT_CREDENTIALS_ID = 'GIT_PASSWORD'
         // BRANCH_NAME ="main"
+        SLACK_WEBHOOK_URL = credentials('slack-ide-plugin-webhook-url') 
     }
     
     options {
@@ -815,6 +816,50 @@ EOF
                 echo "   - Missing dependencies"
                 echo "   - S3 upload failures"
                 echo "   - Version increment failures"
+                
+                // Send Slack notification using slackSend step
+                try {
+                    slackSend(
+                        color: 'danger',
+                        message: "❌ Build Failed: cosmic-mcp-gateway",
+                        attachments: [
+                            [
+                                color: 'danger',
+                                fields: [
+                                    [
+                                        title: 'Branch',
+                                        value: branchName,
+                                        short: true
+                                    ],
+                                    [
+                                        title: 'Environment',
+                                        value: env.BUILD_ENV ?: 'N/A',
+                                        short: true
+                                    ],
+                                    [
+                                        title: 'Version',
+                                        value: env.FULL_VERSION ?: 'N/A',
+                                        short: true
+                                    ],
+                                    [
+                                        title: 'Build Number',
+                                        value: "#${env.BUILD_NUMBER}",
+                                        short: true
+                                    ]
+                                ],
+                                actions: [
+                                    [
+                                        type: 'button',
+                                        text: 'View Build',
+                                        url: env.BUILD_URL ?: ''
+                                    ]
+                                ]
+                            ]
+                        ]
+                    )
+                } catch (Exception e) {
+                    echo "Failed to send Slack notification: ${e.getMessage()}"
+                }
             }
         }
     }
