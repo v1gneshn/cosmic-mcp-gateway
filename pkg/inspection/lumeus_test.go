@@ -34,7 +34,7 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 			assert.Equal(t, "Request", request.EventType)
 			assert.Equal(t, "api2.cursor.sh", request.Source) // Default app-type
 			assert.Contains(t, request.ReqPrompt, "test-server")
-			assert.Equal(t, []string{"List Tool"}, request.AccessTypes)
+			assert.Equal(t, []string{"List Tools"}, request.AccessTypes)
 			assert.Equal(t, "Monitor", request.FinalAction)
 			requestUUID = request.UUID
 		} else if callCount == 2 {
@@ -42,10 +42,10 @@ func TestLumeusClient_InspectListTools_Success(t *testing.T) {
 			assert.Equal(t, "Response", request.EventType)
 			assert.Equal(t, "api2.cursor.sh", request.Source) // Default app-type
 			assert.Contains(t, request.ReqPrompt, "test-server")
-			assert.Contains(t, request.ReqPrompt, "List Tool")
+			assert.Contains(t, request.ReqPrompt, "List Tools")
 			assert.NotNil(t, request.RespPrompt)
 			assert.Contains(t, *request.RespPrompt, "test_tool")
-			assert.Equal(t, []string{"List Tool"}, request.AccessTypes)
+			assert.Equal(t, []string{"List Tools"}, request.AccessTypes)
 			assert.Equal(t, "Monitor", request.FinalAction)
 			responseUUID = request.UUID
 
