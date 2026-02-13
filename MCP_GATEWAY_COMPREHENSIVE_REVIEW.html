@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic MCP Gateway - Comprehensive Technical Review</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+        
+        :root {
+            --bg: #0a0c10;
+            --card: #13161c;
+            --card2: #1a1e26;
+            --border: #2d333b;
+            --text: #e6edf3;
+            --dim: #7d8590;
+            --ide: #58a6ff;
+            --ext: #3fb950;
+            --gw: #a371f7;
+            --be: #d29922;
+            --lum: #f85149;
+            --note: #d2a8ff;
+            --success: #3fb950;
+            --warning: #d29922;
+            --critical: #f85149;
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: var(--bg); 
+            color: var(--text); 
+            line-height: 1.6;
+            padding: 2rem;
+        }
+        
+        .container { 
+            max-width: 1400px; 
+            margin: 0 auto; 
+        }
+        
+        header { 
+            text-align: center; 
+            margin-bottom: 3rem;
+            padding: 2rem;
+            background: linear-gradient(135deg, var(--gw) 0%, var(--lum) 100%);
+            border-radius: 12px;
+        }
+        
+        h1 { 
+            font-size: 2.5rem; 
+            font-weight: 700; 
+            margin-bottom: 0.5rem;
+            color: white;
+        }
+        
+        .subtitle { 
+            color: rgba(255,255,255,0.9); 
+            font-size: 1.1rem;
+            font-weight: 500;
+        }
+        
+        .nav {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 2rem;
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        
+        .nav-btn {
+            padding: 0.6rem 1.2rem;
+            background: var(--card2);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        
+        .nav-btn:hover {
+            background: var(--gw);
+            border-color: var(--gw);
+            transform: translateY(-2px);
+        }
+        
+        .nav-btn.active {
+            background: var(--gw);
+            border-color: var(--gw);
+        }
+        
+        .section {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+        }
+        
+        .section-title {
+            font-size: 1.8rem;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+            color: var(--gw);
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        
+        .section-subtitle {
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin: 2rem 0 1rem 0;
+            color: var(--ext);
+        }
+        
+        h3 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin: 1.5rem 0 0.75rem 0;
+            color: var(--note);
+        }
+        
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+        }
+        
+        .metric-card {
+            background: var(--card2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+        }
+        
+        .metric-label {
+            font-size: 0.85rem;
+            color: var(--dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+        
+        .metric-value {
+            font-size: 2rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .metric-value.success { color: var(--success); }
+        .metric-value.warning { color: var(--warning); }
+        .metric-value.critical { color: var(--critical); }
+        
+        .metric-sub {
+            font-size: 0.9rem;
+            color: var(--dim);
+            margin-top: 0.5rem;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+            font-size: 0.9rem;
+        }
+        
+        th, td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        th {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            color: var(--dim);
+            font-weight: 600;
+            background: var(--card2);
+        }
+        
+        td {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+        }
+        
+        tr:hover {
+            background: var(--card2);
+        }
+        
+        .code-block {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            overflow-x: auto;
+        }
+        
+        .code-block pre {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            line-height: 1.6;
+            color: var(--text);
+        }
+        
+        .code-path {
+            background: var(--card2);
+            border-left: 4px solid var(--gw);
+            padding: 1rem 1.5rem;
+            margin: 1rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+        
+        .code-path-title {
+            font-weight: 600;
+            color: var(--gw);
+            margin-bottom: 0.5rem;
+        }
+        
+        .code-path-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.5rem 0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+        }
+        
+        .code-path-arrow {
+            color: var(--dim);
+        }
+        
+        .code-path-file {
+            color: var(--ext);
+            font-weight: 500;
+        }
+        
+        .code-path-line {
+            color: var(--dim);
+            font-size: 0.75rem;
+        }
+        
+        .code-path-desc {
+            color: var(--text);
+        }
+        
+        .mermaid-wrap {
+            background: var(--bg);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+        }
+        
+        .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+        
+        .highlight-box {
+            background: linear-gradient(135deg, rgba(163, 113, 247, 0.1) 0%, rgba(248, 81, 73, 0.1) 100%);
+            border: 1px solid var(--gw);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+        }
+        
+        .highlight-title {
+            font-weight: 600;
+            color: var(--gw);
+            margin-bottom: 0.75rem;
+            font-size: 1.1rem;
+        }
+        
+        .tag {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        .tag.control { background: var(--ide); color: var(--bg); }
+        .tag.data { background: var(--ext); color: var(--bg); }
+        .tag.critical { background: var(--critical); color: var(--bg); }
+        .tag.inspect { background: var(--lum); color: var(--bg); }
+        
+        .file-tree {
+            background: var(--card2);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+        }
+        
+        .file-tree-item {
+            padding: 0.3rem 0;
+            color: var(--dim);
+        }
+        
+        .file-tree-item.dir {
+            color: var(--ext);
+            font-weight: 500;
+        }
+        
+        .file-tree-item.file {
+            color: var(--text);
+        }
+        
+        .indent-1 { padding-left: 1.5rem; }
+        .indent-2 { padding-left: 3rem; }
+        .indent-3 { padding-left: 4.5rem; }
+        
+        .badge {
+            display: inline-block;
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            background: var(--card2);
+            color: var(--dim);
+        }
+        
+        .comparison-table {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1px;
+            background: var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+        
+        .comparison-header, .comparison-cell {
+            background: var(--card);
+            padding: 1rem;
+        }
+        
+        .comparison-header {
+            background: var(--card2);
+            font-weight: 600;
+            text-align: center;
+            color: var(--gw);
+        }
+        
+        .comparison-cell {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+        }
+        
+        .insight-box {
+            background: var(--card2);
+            border-left: 4px solid var(--warning);
+            padding: 1rem 1.5rem;
+            margin: 1rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+        
+        .insight-title {
+            font-weight: 600;
+            color: var(--warning);
+            margin-bottom: 0.5rem;
+        }
+        
+        ul {
+            margin-left: 1.5rem;
+            color: var(--dim);
+        }
+        
+        li {
+            margin: 0.5rem 0;
+        }
+        
+        .content-section {
+            display: none;
+        }
+        
+        .content-section.active {
+            display: block;
+        }
+        
+        @media (max-width: 768px) {
+            .metric-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .comparison-table {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🚀 Cosmic MCP Gateway</h1>
+            <p class="subtitle">Comprehensive Technical Review & Architecture Analysis</p>
+        </header>
+
+        <!-- Navigation -->
+        <div class="nav">
+            <button class="nav-btn active" onclick="showSection('overview')">📊 Overview</button>
+            <button class="nav-btn" onclick="showSection('latency')">⚡ Latency Analysis</button>
+            <button class="nav-btn" onclick="showSection('control')">🔍 Control Path</button>
+            <button class="nav-btn" onclick="showSection('data')">📡 Data Path</button>
+            <button class="nav-btn" onclick="showSection('code')">💻 Code Review</button>
+            <button class="nav-btn" onclick="showSection('architecture')">🏗️ Architecture</button>
+        </div>
+
+        <!-- OVERVIEW SECTION -->
+        <div id="overview" class="content-section active">
+            <div class="section">
+                <h2 class="section-title">📊 Executive Summary</h2>
+                
+                <div class="highlight-box">
+                    <div class="highlight-title">System Overview</div>
+                    <p>The Cosmic MCP Gateway is a <strong>high-performance proxy/aggregator</strong> written in Go that sits between MCP clients (Cursor, Claude Desktop) and backend MCP servers. It provides unified access to multiple MCP servers through a single stdio interface while adding security inspection via Lumeus integration.</p>
+                </div>
+
+                <div class="metric-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Total Lines of Code</div>
+                        <div class="metric-value success">2,879</div>
+                        <div class="metric-sub">Across 12 Go files</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Core Components</div>
+                        <div class="metric-value warning">6</div>
+                        <div class="metric-sub">Gateway, Client, Inspection, Config, Logger, Types</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Transport Protocols</div>
+                        <div class="metric-value success">3</div>
+                        <div class="metric-sub">stdio, HTTP, SSE</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Test Coverage</div>
+                        <div class="metric-value success">High</div>
+                        <div class="metric-sub">Comprehensive unit tests</div>
+                    </div>
+                </div>
+
+                <h2 class="section-subtitle">📁 Repository Structure</h2>
+                <div class="file-tree">
+                    <div class="file-tree-item dir">cosmic-mcp-gateway/</div>
+                    <div class="file-tree-item dir indent-1">cmd/</div>
+                    <div class="file-tree-item dir indent-2">mcp-gateway/</div>
+                    <div class="file-tree-item file indent-3">main.go <span class="badge">212 lines</span></div>
+                    <div class="file-tree-item dir indent-1">pkg/</div>
+                    <div class="file-tree-item dir indent-2">gateway/</div>
+                    <div class="file-tree-item file indent-3">gateway.go <span class="badge">586 lines - CORE</span></div>
+                    <div class="file-tree-item file indent-3">gateway_test.go</div>
+                    <div class="file-tree-item dir indent-2">client/</div>
+                    <div class="file-tree-item file indent-3">client.go <span class="badge">575 lines - TRANSPORT</span></div>
+                    <div class="file-tree-item file indent-3">client_test.go</div>
+                    <div class="file-tree-item dir indent-2">inspection/</div>
+                    <div class="file-tree-item file indent-3">lumeus.go <span class="badge">988 lines - SECURITY</span></div>
+                    <div class="file-tree-item file indent-3">factory.go</div>
+                    <div class="file-tree-item file indent-3">interface.go</div>
+                    <div class="file-tree-item dir indent-2">config/</div>
+                    <div class="file-tree-item file indent-3">config.go <span class="badge">300 lines</span></div>
+                    <div class="file-tree-item dir indent-2">logger/</div>
+                    <div class="file-tree-item file indent-3">logger.go</div>
+                    <div class="file-tree-item dir indent-2">types/</div>
+                    <div class="file-tree-item file indent-3">types.go</div>
+                </div>
+
+                <h2 class="section-subtitle">🎯 Key Features</h2>
+                <ul>
+                    <li><strong>Multi-Server Aggregation:</strong> Connect to multiple MCP backends through a single interface</li>
+                    <li><strong>Flexible Transport:</strong> Support for stdio (local), HTTP, and SSE (remote) backends</li>
+                    <li><strong>Security Inspection:</strong> Real-time Lumeus integration for request/response monitoring and blocking</li>
+                    <li><strong>Connection Resilience:</strong> Automatic retry with exponential backoff, connection pooling, keepalive</li>
+                    <li><strong>Request/Response Stitching:</strong> O(1) cache-based correlation for paired logging</li>
+                    <li><strong>60-Character Tool Naming:</strong> Automatic filtering to prevent tool name overflow</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- LATENCY ANALYSIS SECTION -->
+        <div id="latency" class="content-section">
+            <div class="section">
+                <h2 class="section-title">⚡ Performance & Latency Analysis</h2>
+                
+                <div class="highlight-box">
+                    <div class="highlight-title">Performance Testing Summary</div>
+                    <p>Based on real-world performance tests comparing <strong>Baseline</strong> (direct connection), <strong>Monitor</strong> (async inspection), and <strong>Block</strong> (sync inspection with firewall scanning) modes.</p>
+                </div>
+
+                <h2 class="section-subtitle">📊 Dataset Overview</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Dataset</th>
+                            <th>Records</th>
+                            <th>Description</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Baseline (Real Ops)</td>
+                            <td>84</td>
+                            <td>Backend operations with actual latency</td>
+                        </tr>
+                        <tr>
+                            <td>Monitor (All Ops)</td>
+                            <td>153</td>
+                            <td>Gateway operations (discovery + execution)</td>
+                        </tr>
+                        <tr>
+                            <td>Block (All Ops)</td>
+                            <td>152</td>
+                            <td>Gateway blocking operations (discovery + execution)</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">🔧 CALL_TOOL Performance (Backend Execution)</h2>
+                <div class="metric-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Baseline Average</div>
+                        <div class="metric-value success">730.0ms</div>
+                        <div class="metric-sub">Direct backend connection</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Monitor Average</div>
+                        <div class="metric-value success">783.3ms</div>
+                        <div class="metric-sub">+53ms overhead (7.3%)</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Block Average</div>
+                        <div class="metric-value critical">3,947.9ms</div>
+                        <div class="metric-sub">+3,218ms overhead (441%)</div>
+                    </div>
+                </div>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Scenario</th>
+                            <th>Count</th>
+                            <th>Avg (ms)</th>
+                            <th>Median (ms)</th>
+                            <th>P95 (ms)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Baseline</td>
+                            <td>84</td>
+                            <td>730.0</td>
+                            <td>581.5</td>
+                            <td>2,209.4</td>
+                        </tr>
+                        <tr>
+                            <td>Monitor</td>
+                            <td>114</td>
+                            <td>783.3</td>
+                            <td>706.4</td>
+                            <td>1,650.9</td>
+                        </tr>
+                        <tr>
+                            <td>Block</td>
+                            <td>116</td>
+                            <td>3,947.9</td>
+                            <td>3,527.1</td>
+                            <td>6,305.9</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">🔍 LIST_TOOLS Performance (Gateway Discovery)</h2>
+                <div class="metric-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Baseline Average</div>
+                        <div class="metric-value success">~5ms</div>
+                        <div class="metric-sub">Direct discovery</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Monitor Average</div>
+                        <div class="metric-value warning">314.3ms</div>
+                        <div class="metric-sub">+309ms overhead</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Block Average</div>
+                        <div class="metric-value critical">2,332.1ms</div>
+                        <div class="metric-sub">+2,327ms overhead</div>
+                    </div>
+                </div>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Scenario</th>
+                            <th>Count</th>
+                            <th>Avg (ms)</th>
+                            <th>Median (ms)</th>
+                            <th>P95 (ms)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Baseline</td>
+                            <td>50</td>
+                            <td>~5</td>
+                            <td>0.0</td>
+                            <td>0.0</td>
+                        </tr>
+                        <tr>
+                            <td>Monitor</td>
+                            <td>24</td>
+                            <td>314.3</td>
+                            <td>313.8</td>
+                            <td>625.5</td>
+                        </tr>
+                        <tr>
+                            <td>Block</td>
+                            <td>21</td>
+                            <td>2,332.1</td>
+                            <td>2,188.6</td>
+                            <td>2,772.7</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">🎯 Key Performance Insights</h2>
+                <div class="insight-box">
+                    <div class="insight-title">⚡ Performance Recommendations</div>
+                    <ul>
+                        <li><strong>Monitor Mode Recommended for Production:</strong> Only 7.3% overhead on call_tool operations</li>
+                        <li><strong>Block Mode Significant Overhead:</strong> 441% overhead due to synchronous firewall scanning</li>
+                        <li><strong>Discovery Latency:</strong> Monitor adds 314ms, Block adds 2,332ms to tool discovery</li>
+                        <li><strong>Median vs Average:</strong> Block mode shows high variance (P95 at 6,305ms vs median 3,527ms)</li>
+                        <li><strong>Scale Consideration:</strong> Discovery happens once at startup, execution happens frequently</li>
+                    </ul>
+                </div>
+
+                <div class="comparison-table">
+                    <div class="comparison-header">Metric</div>
+                    <div class="comparison-header">Monitor Mode</div>
+                    <div class="comparison-header">Block Mode</div>
+                    
+                    <div class="comparison-cell">Backend Execution</div>
+                    <div class="comparison-cell" style="color: var(--success);">730 → 783ms (+53ms)</div>
+                    <div class="comparison-cell" style="color: var(--critical);">730 → 3,948ms (+3,218ms)</div>
+                    
+                    <div class="comparison-cell">Discovery Latency</div>
+                    <div class="comparison-cell" style="color: var(--warning);">5 → 314ms (+309ms)</div>
+                    <div class="comparison-cell" style="color: var(--critical);">5 → 2,332ms (+2,327ms)</div>
+                    
+                    <div class="comparison-cell">Overhead vs Monitor</div>
+                    <div class="comparison-cell">—</div>
+                    <div class="comparison-cell" style="color: var(--critical);">+2,018ms (441%)</div>
+                    
+                    <div class="comparison-cell">Production Ready</div>
+                    <div class="comparison-cell" style="color: var(--success);">✅ YES</div>
+                    <div class="comparison-cell" style="color: var(--warning);">⚠️ High Latency</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CONTROL PATH SECTION -->
+        <div id="control" class="content-section">
+            <div class="section">
+                <h2 class="section-title">🔍 Control Path: LIST_TOOLS (Discovery Phase)</h2>
+                
+                <div class="highlight-box">
+                    <div class="highlight-title"><span class="tag control">CONTROL PATH</span> When Does It Trigger?</div>
+                    <p><strong>STARTUP ONLY</strong> - List Tools is triggered ONCE during gateway initialization, NOT during runtime. This is the discovery phase where the gateway learns about all available tools from backend servers.</p>
+                </div>
+
+                <h2 class="section-subtitle">📋 Flow Sequence</h2>
+                <div class="code-path">
+                    <div class="code-path-title">Control Path Execution Flow</div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">1️⃣</span>
+                        <span class="code-path-desc">Application Start</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Gateway Initialization</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Backend Server Discovery</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Lumeus Inspection (Request + Response)</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Tool Registration</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">✅</span>
+                        <span class="code-path-desc">Gateway Ready (listens on stdio)</span>
+                    </div>
+                </div>
+
+                <h2 class="section-subtitle">💻 Complete Code Trace</h2>
+
+                <h3>Phase 1: Application Entry Point</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 cmd/mcp-gateway/main.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">main()</span>
+                        <span class="code-path-line">Line 24-122</span>
+                        <span class="code-path-desc">Parse flags, initialize logger, determine mode</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">→</span>
+                        <span class="code-path-file">runGatewayMode()</span>
+                        <span class="code-path-line">Line 111</span>
+                        <span class="code-path-desc">Enter Gateway Mode</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func runGatewayMode(ctx context.Context, cfg *config.MCPConfig, 
+                    gatewayName string, callbackPort string, appType string) error {
+    // LINE 129: Extract servers from config
+    servers, err := config.GetGatewayServers(cfg, gatewayName)
+    
+    // LINE 137: Create gateway instance
+    gateway, err := gateway.NewMCPGateway(ctx, gatewayName, servers, callbackPort, appType)
+    
+    // LINE 147: Run gateway over stdio
+    return gateway.RunStdio(ctx)
+}</pre>
+                </div>
+
+                <h3>Phase 2: Gateway Initialization</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/gateway/gateway.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">NewMCPGateway()</span>
+                        <span class="code-path-line">Line 29-84</span>
+                        <span class="code-path-desc">Initialize gateway, connect to backends</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">→</span>
+                        <span class="code-path-file">client.New()</span>
+                        <span class="code-path-line">Line 51</span>
+                        <span class="code-path-desc">Create MCP client for each server</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">→</span>
+                        <span class="code-path-file">mcpClient.Initialize()</span>
+                        <span class="code-path-line">Line 66</span>
+                        <span class="code-path-desc">Establish connection to backend</span>
+                    </div>
+                </div>
+
+                <h3>Phase 3: Tool Discovery & Registration</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/gateway/gateway.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">RunStdio()</span>
+                        <span class="code-path-line">Line 86-118</span>
+                        <span class="code-path-desc">Start MCP server, register all capabilities</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">→</span>
+                        <span class="code-path-file">registerAllTools()</span>
+                        <span class="code-path-line">Line 99</span>
+                        <span class="code-path-desc"><span class="tag critical">CRITICAL</span> This is where LIST_TOOLS happens</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (g *MCPGateway) registerAllTools(ctx context.Context, server *mcp.Server) error {
+    // For each backend server
+    for serverName, mcpClient := range g.servers {
+        // LINE 127: **THIS IS WHERE LIST TOOLS HAPPENS**
+        tools, err := mcpClient.ListTools(ctx)
+        
+        // Convert to mcp.Tool format
+        var mcpTools []*mcp.Tool
+        for _, tool := range tools {
+            mcpTool := &mcp.Tool{
+                Name:        tool.Name,
+                Description: tool.Description,
+                InputSchema: tool.InputSchema,
+            }
+            mcpTools = append(mcpTools, mcpTool)
+        }
+        
+        // LINE 145-154: Send to Lumeus for inspection
+        if g.inspectionClient.IsEnabled() {
+            if err := g.inspectionClient.InspectListTools(ctx, serverName, mcpTools, g.appType); err != nil {
+                if err == inspection.ErrInspectionBlocked {
+                    continue  // Skip this server's tools
+                }
+            }
+        }
+        
+        // LINE 158-192: Register each tool with server name prefix
+        for _, tool := range tools {
+            prefixedName := fmt.Sprintf("%s_%s", serverName, tool.Name)
+            
+            // Check 60-character limit
+            totalLength := len(g.outerGatewayName) + 1 + len(serverName) + 1 + len(tool.Name)
+            if totalLength > 60 {
+                skippedCount++
+                continue
+            }
+            
+            // Create handler for this tool
+            handler := g.createToolHandler(serverName, tool.Name)
+            
+            // Register with MCP server
+            server.AddTool(mcpTool, handler)
+        }
+    }
+}</pre>
+                </div>
+
+                <h3>Phase 4: Backend Server List Tools Call</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/client/client.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">ListTools()</span>
+                        <span class="code-path-line">Line 396-431</span>
+                        <span class="code-path-desc">Call backend server's list tools endpoint</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (c *MCPClient) ListTools(ctx context.Context) ([]types.Tool, error) {
+    // LINE 400: Call backend server's list tools endpoint
+    response, err := c.session.ListTools(ctx, &mcp.ListToolsParams{})
+    
+    // Convert from SDK types to our types
+    var tools []types.Tool
+    for _, tool := range response.Tools {
+        convertedTool := types.Tool{
+            Name:        tool.Name,
+            Description: tool.Description,
+        }
+        
+        // Handle input schema
+        if tool.InputSchema != nil {
+            if schemaData, err := json.Marshal(tool.InputSchema); err == nil {
+                convertedTool.InputSchema = schemaData
+            }
+        }
+        
+        tools = append(tools, convertedTool)
+    }
+    
+    return tools, nil
+}</pre>
+                </div>
+
+                <h3>Phase 5: Lumeus Inspection Logging</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/inspection/lumeus.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">InspectListTools()</span>
+                        <span class="code-path-line">Line 189-252</span>
+                        <span class="code-path-desc"><span class="tag inspect">INSPECTION</span> Send Request + Response events to Lumeus</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (c *LumeusClient) InspectListTools(ctx context.Context, serverName string, 
+                                        tools []*mcp.Tool, appType string) error {
+    // Generate shared UUID for request/response pair
+    sharedUUID := uuid.New().String()
+    
+    // Send REQUEST event
+    reqLog := UserActivityLog{
+        UUID:        sharedUUID,
+        EventType:   "Request",
+        Source:      c.GetSourceURL(appType),
+        ReqPrompt:   fmt.Sprintf("list tools for mcp server: %s", serverName),
+        AccessTypes: []string{"List Tools"},
+        FinalAction: "Monitor",
+        Host:        c.hostname,
+        MCPServer:   serverName,
+    }
+    
+    if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+        if err == ErrInspectionBlocked {
+            return err  // Propagate blocking error - tools won't be registered
+        }
+    }
+    
+    // Send RESPONSE event with tool details
+    var toolDetails []string
+    for _, tool := range tools {
+        toolDetails = append(toolDetails, c.formatToolForInspection(tool))
+    }
+    respPrompt := strings.Join(toolDetails, "")
+    
+    logEntry := UserActivityLog{
+        UUID:        sharedUUID,  // Same UUID for stitching
+        EventType:   "Response",
+        Source:      c.GetSourceURL(appType),
+        ReqPrompt:   fmt.Sprintf("MCP Server: %s, Action: 'List Tools'", serverName),
+        RespPrompt:  &respPrompt,
+        AccessTypes: []string{"List Tools"},
+        FinalAction: "Monitor",
+        Host:        c.hostname,
+        MCPServer:   serverName,
+    }
+    
+    return c.sendInspectionRequest(ctx, logEntry)
+}</pre>
+                </div>
+
+                <h2 class="section-subtitle">🔑 Critical Line Numbers</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>File</th>
+                            <th>Line</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>main.go</td>
+                            <td>111</td>
+                            <td>Enter gateway mode</td>
+                        </tr>
+                        <tr>
+                            <td>gateway.go</td>
+                            <td>137</td>
+                            <td>Create gateway instance</td>
+                        </tr>
+                        <tr>
+                            <td>gateway.go</td>
+                            <td>127</td>
+                            <td><strong>Call ListTools on backend</strong></td>
+                        </tr>
+                        <tr>
+                            <td>lumeus.go</td>
+                            <td>211</td>
+                            <td>Send Request log to Lumeus</td>
+                        </tr>
+                        <tr>
+                            <td>lumeus.go</td>
+                            <td>244</td>
+                            <td>Send Response log to Lumeus</td>
+                        </tr>
+                        <tr>
+                            <td>gateway.go</td>
+                            <td>188</td>
+                            <td>Register tool with handler</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+sequenceDiagram
+    participant IDE as IDE
+    participant GW as Gateway
+    participant BE as Backend
+    participant LUM as Lumeus
+    
+    Note over IDE,LUM: CONTROL PATH: LIST_TOOLS (Startup Only)
+    
+    IDE->>GW: Start Gateway
+    
+    rect rgb(40,50,40)
+        Note over GW: Gateway Initialization
+        GW->>GW: Load config
+        GW->>GW: Create MCP server
+    end
+    
+    loop Each Backend Server
+        rect rgb(50,40,40)
+            Note over GW,BE: Backend Discovery
+            GW->>BE: Connect (stdio/HTTP/SSE)
+            BE-->>GW: Capabilities
+            GW->>BE: ListTools()
+            BE-->>GW: tools[] (600B/tool)
+        end
+        
+        rect rgb(40,40,60)
+            Note over GW,LUM: Inspection - REQUEST
+            GW->>GW: Generate UUID
+            GW->>LUM: POST Request Log
+            LUM-->>GW: 200 OK / 403 Block
+        end
+        
+        rect rgb(40,40,60)
+            Note over GW,LUM: Inspection - RESPONSE
+            GW->>GW: Format tool details
+            GW->>LUM: POST Response Log (same UUID)
+            LUM-->>GW: 200 OK / 403 Block
+        end
+        
+        alt Not Blocked
+            rect rgb(40,60,40)
+                Note over GW: Tool Registration
+                GW->>GW: Check 60-char limit
+                GW->>GW: Create prefixed name
+                GW->>GW: Register handler
+            end
+        else Blocked by Lumeus
+            Note over GW: Skip registration
+        end
+    end
+    
+    GW-->>IDE: Ready (listening on stdio)
+                    </pre>
+                </div>
+
+                <div class="insight-box">
+                    <div class="insight-title">💡 Control Path Summary</div>
+                    <ul>
+                        <li><strong>Frequency:</strong> ONCE at startup only</li>
+                        <li><strong>Purpose:</strong> Tool discovery and registration</li>
+                        <li><strong>Flow:</strong> Gateway → Backend → Lumeus (Request) → Lumeus (Response) → Registration</li>
+                        <li><strong>Blocking:</strong> If Lumeus returns 403, tools are skipped from registration</li>
+                        <li><strong>Performance:</strong> Monitor mode adds ~314ms per server, Block mode adds ~2,332ms per server</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- DATA PATH SECTION -->
+        <div id="data" class="content-section">
+            <div class="section">
+                <h2 class="section-title">📡 Data Path: CALL_TOOL (Execution Phase)</h2>
+                
+                <div class="highlight-box">
+                    <div class="highlight-title"><span class="tag data">DATA PATH</span> When Does It Trigger?</div>
+                    <p><strong>RUNTIME</strong> - Every time a user/AI requests to use a tool during conversation. This is the execution phase where actual work is performed.</p>
+                </div>
+
+                <h2 class="section-subtitle">📋 Flow Sequence</h2>
+                <div class="code-path">
+                    <div class="code-path-title">Data Path Execution Flow</div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">1️⃣</span>
+                        <span class="code-path-desc">User/AI Request</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Cursor sends CallTool request</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Gateway receives on stdio</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc"><span class="tag inspect">INSPECT</span> Pre-call inspection (Request log)</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Route to backend server</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Backend executes tool</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc">Backend returns result</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">↓</span>
+                        <span class="code-path-desc"><span class="tag inspect">INSPECT</span> Post-call inspection (Response log)</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">✅</span>
+                        <span class="code-path-desc">Gateway returns to Cursor</span>
+                    </div>
+                </div>
+
+                <h2 class="section-subtitle">💻 Complete Code Trace</h2>
+
+                <h3>Phase 1: Runtime Request Arrival</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/gateway/gateway.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">createToolHandler()</span>
+                        <span class="code-path-line">Line 203-273</span>
+                        <span class="code-path-desc">Handler registered during startup, invoked at runtime</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (g *MCPGateway) createToolHandler(serverName, toolName string) mcp.ToolHandler {
+    return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+        logger.Debug(ctx, "Handling tool call - Server: %s, Tool: %s", serverName, toolName)
+        
+        // Find backend server
+        mcpClient, exists := g.servers[serverName]
+        if !exists {
+            return nil, fmt.Errorf("server %s not found", serverName)
+        }
+        
+        // LINE 215-225: **PRE-CALL INSPECTION** (Request event)
+        if g.inspectionClient.IsEnabled() {
+            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, nil, g.appType); err != nil {
+                if err == inspection.ErrInspectionBlocked {
+                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked")
+                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+                }
+            }
+        }
+        
+        // LINE 228-239: Convert request arguments
+        var arguments map[string]interface{}
+        if len(request.Params.Arguments) > 0 {
+            json.Unmarshal(request.Params.Arguments, &arguments)
+        }
+        
+        backendRequest := types.CallToolRequest{
+            Name:      toolName,
+            Arguments: arguments,
+        }
+        
+        // LINE 242-247: **CALL BACKEND SERVER**
+        result, err := mcpClient.CallTool(ctx, backendRequest)
+        if err != nil {
+            return nil, fmt.Errorf("tool call to %s failed: %w", serverName, err)
+        }
+        
+        // Convert to MCP format
+        mcpResult := &mcp.CallToolResult{
+            Content: result.Content,
+            IsError: result.IsError,
+        }
+        
+        // LINE 258-269: **POST-CALL INSPECTION** (Response event)
+        if g.inspectionClient.IsEnabled() {
+            if err := g.inspectionClient.InspectCallTool(ctx, serverName, toolName, request, mcpResult, g.appType); err != nil {
+                if err == inspection.ErrInspectionBlocked {
+                    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Response blocked")
+                    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+                    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+                }
+            }
+        }
+        
+        return mcpResult, nil
+    }
+}</pre>
+                </div>
+
+                <h3>Phase 2: Backend Tool Execution with Retry</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/client/client.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">CallTool()</span>
+                        <span class="code-path-line">Line 433-455</span>
+                        <span class="code-path-desc">Execute tool on backend with retry logic</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-arrow">→</span>
+                        <span class="code-path-file">withRetry()</span>
+                        <span class="code-path-line">Line 437</span>
+                        <span class="code-path-desc">Wrap in retry logic for resilience</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (c *MCPClient) CallTool(ctx context.Context, request types.CallToolRequest) (*types.CallToolResult, error) {
+    var result *types.CallToolResult
+    
+    // LINE 437: Wrap in retry logic for resilience
+    err := c.withRetry(ctx, "tool call", request.Name, func() error {
+        // LINE 438-443: **ACTUAL BACKEND CALL**
+        response, err := c.session.CallTool(ctx, &mcp.CallToolParams{
+            Name:      request.Name,
+            Arguments: request.Arguments,
+        })
+        if err != nil {
+            return fmt.Errorf("failed to call tool %s: %w", request.Name, err)
+        }
+        
+        // Convert response
+        result = &types.CallToolResult{
+            Content: response.Content,
+            IsError: response.IsError,
+        }
+        return nil
+    })
+    
+    return result, err
+}
+
+// withRetry provides automatic retry with exponential backoff
+func (c *MCPClient) withRetry(ctx context.Context, operationName string, 
+                              resourceIdentifier string, operation func() error) error {
+    maxRetries := *c.config.MaxRetries
+    
+    for attempt := 0; attempt <= maxRetries; attempt++ {
+        if attempt > 0 {
+            // Reconnect for SSE/HTTP if needed
+            if c.config.Transport == config.TransportSSE || c.config.Transport == config.TransportHTTP {
+                if reconnectErr := c.reconnect(ctx); reconnectErr != nil {
+                    logger.Warn(ctx, "Reconnection attempt failed")
+                }
+            }
+            
+            // Exponential backoff with jitter: 1s, 2s, 4s...
+            backoff := time.Duration(1<<uint(attempt-1)) * time.Second
+            time.Sleep(backoff)
+        }
+        
+        err := operation()
+        if err == nil {
+            return nil  // Success
+        }
+        
+        // Retry only for connection errors
+        if isConnectionError(err) {
+            continue
+        }
+        
+        return err  // Non-connection error, fail immediately
+    }
+    
+    return fmt.Errorf("failed after %d retries", maxRetries)
+}</pre>
+                </div>
+
+                <h3>Phase 3: Lumeus Inspection for Tool Calls</h3>
+                <div class="code-path">
+                    <div class="code-path-title">📁 pkg/inspection/lumeus.go</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">InspectCallTool()</span>
+                        <span class="code-path-line">Line 356-512</span>
+                        <span class="code-path-desc"><span class="tag inspect">INSPECTION</span> Two-phase inspection: Request then Response</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>func (c *LumeusClient) InspectCallTool(ctx context.Context, serverName string, toolName string,
+                                       request *mcp.CallToolRequest, response *mcp.CallToolResult, 
+                                       appType string) error {
+    key := cacheKey(serverName, toolName)  // O(1) cache lookup
+    
+    // **TWO PHASES: Request (response == nil) and Response (response != nil)**
+    
+    if response == nil {
+        // ============ REQUEST PHASE ============
+        sharedUUID := uuid.New().String()
+        
+        // Format request prompt with parameters
+        reqPrompt := fmt.Sprintf("MCP Server : %s\nResource name : %s", serverName, toolName)
+        
+        if request != nil && len(request.Params.Arguments) > 0 {
+            var args map[string]interface{}
+            json.Unmarshal(request.Params.Arguments, &args)
+            reqPrompt += "\nParameters:"
+            for paramName, paramValue := range args {
+                reqPrompt += fmt.Sprintf("\n\t%s: %s", paramName, paramValue)
+            }
+        }
+        
+        reqLog := UserActivityLog{
+            UUID:        sharedUUID,
+            EventType:   "Request",
+            Source:      c.GetSourceURL(appType),
+            AccessTypes: []string{"Call Tool"},
+            FinalAction: "Monitor",
+            Host:        c.hostname,
+            MCPServer:   serverName,
+            ReqPrompt:   reqPrompt,
+        }
+        
+        // Send to Lumeus
+        if err := c.sendInspectionRequest(ctx, reqLog); err != nil {
+            if err == ErrInspectionBlocked {
+                return err  // Block tool execution
+            }
+        }
+        
+        // Cache for response phase (O(1) lookup)
+        cacheMutex.Lock()
+        mcpEventCache[key] = &CacheEntry{
+            UUID:      sharedUUID,
+            Log:       &reqLog,
+            Timestamp: time.Now(),
+        }
+        cacheMutex.Unlock()
+        
+        return nil
+    }
+    
+    // ============ RESPONSE PHASE ============
+    // Retrieve cached request using O(1) lookup
+    cacheMutex.RLock()
+    cachedEntry, exists := mcpEventCache[key]
+    cacheMutex.RUnlock()
+    
+    var respUUID string
+    if exists && cachedEntry != nil {
+        // Verify cache entry is recent (within 30 seconds)
+        if time.Since(cachedEntry.Timestamp) <= cacheMatchWindow {
+            respUUID = cachedEntry.UUID  // Use cached UUID for stitching
+            
+            // Clean up cache
+            cacheMutex.Lock()
+            delete(mcpEventCache, key)
+            cacheMutex.Unlock()
+        } else {
+            respUUID = uuid.New().String()  // Stale cache, use new UUID
+        }
+    } else {
+        respUUID = uuid.New().String()  // No cache, use new UUID
+    }
+    
+    // Extract response content
+    var respContent string
+    for _, content := range response.Content {
+        switch c := content.(type) {
+        case *mcp.TextContent:
+            respContent += c.Text
+        }
+    }
+    
+    respLog := UserActivityLog{
+        UUID:        respUUID,  // Same as request for stitching
+        EventType:   "Response",
+        Source:      c.GetSourceURL(appType),
+        AccessTypes: []string{"Call Tool"},
+        FinalAction: "Monitor",
+        Host:        c.hostname,
+        MCPServer:   serverName,
+        RespPrompt:  &respContent,
+    }
+    
+    // Send to Lumeus
+    return c.sendInspectionRequest(ctx, respLog)
+}</pre>
+                </div>
+
+                <h2 class="section-subtitle">🔑 Critical Line Numbers</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>File</th>
+                            <th>Line</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>gateway.go</td>
+                            <td>205</td>
+                            <td>Handler invoked by runtime request</td>
+                        </tr>
+                        <tr>
+                            <td>lumeus.go</td>
+                            <td>409</td>
+                            <td>Send pre-call Request log to Lumeus</td>
+                        </tr>
+                        <tr>
+                            <td>client.go</td>
+                            <td>438</td>
+                            <td><strong>Call backend tool execution</strong></td>
+                        </tr>
+                        <tr>
+                            <td>client.go</td>
+                            <td>168</td>
+                            <td>Retry logic with exponential backoff</td>
+                        </tr>
+                        <tr>
+                            <td>lumeus.go</td>
+                            <td>506</td>
+                            <td>Send post-call Response log to Lumeus</td>
+                        </tr>
+                        <tr>
+                            <td>gateway.go</td>
+                            <td>271</td>
+                            <td>Return result to Cursor</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+sequenceDiagram
+    participant USER as User/AI
+    participant IDE as Cursor
+    participant GW as Gateway
+    participant LUM as Lumeus
+    participant BE as Backend
+    
+    Note over USER,BE: DATA PATH: CALL_TOOL (Every Runtime Request)
+    
+    USER->>IDE: Request tool execution
+    IDE->>GW: CallTool (stdio)
+    
+    rect rgb(40,40,60)
+        Note over GW,LUM: PRE-CALL INSPECTION
+        GW->>GW: Generate UUID
+        GW->>GW: Format request log
+        GW->>LUM: POST Request Log
+        
+        alt Inspection BLOCKED
+            LUM-->>GW: 403 Forbidden
+            GW-->>IDE: "🚫 Response blocked by Lumeus"
+            IDE-->>USER: Blocked message
+        else Inspection ALLOWED
+            LUM-->>GW: 200 OK
+            
+            rect rgb(50,40,40)
+                Note over GW,BE: BACKEND EXECUTION
+                GW->>GW: Cache request (O(1))
+                GW->>BE: CallTool (stdio/HTTP/SSE)
+                
+                alt Connection Error
+                    BE-->>GW: Error
+                    loop Retry (max 3)
+                        GW->>GW: Exponential backoff
+                        GW->>BE: Reconnect + Retry
+                        BE-->>GW: Success/Error
+                    end
+                else Success
+                    BE-->>GW: Tool Result
+                end
+            end
+            
+            rect rgb(40,40,60)
+                Note over GW,LUM: POST-CALL INSPECTION
+                GW->>GW: Retrieve cached request
+                GW->>GW: Format response log (same UUID)
+                GW->>LUM: POST Response Log
+                
+                alt Response BLOCKED
+                    LUM-->>GW: 403 Forbidden
+                    GW-->>IDE: "🚫 Response blocked by Lumeus"
+                    IDE-->>USER: Blocked message
+                else Response ALLOWED
+                    LUM-->>GW: 200 OK
+                    GW-->>IDE: Tool Result
+                    IDE-->>USER: Display result
+                end
+            end
+        end
+    end
+                    </pre>
+                </div>
+
+                <div class="insight-box">
+                    <div class="insight-title">💡 Data Path Summary</div>
+                    <ul>
+                        <li><strong>Frequency:</strong> EVERY TIME a tool is used during runtime</li>
+                        <li><strong>Purpose:</strong> Execute user requests and perform actual work</li>
+                        <li><strong>Flow:</strong> Cursor → Pre-call Inspection → Backend → Post-call Inspection → Cursor</li>
+                        <li><strong>Blocking Points:</strong> Lumeus can block at request (pre-call) or response (post-call) phase</li>
+                        <li><strong>Resilience:</strong> Automatic retry with exponential backoff for connection errors</li>
+                        <li><strong>Performance:</strong> Monitor mode adds ~53ms overhead (7.3%), Block mode adds ~3,218ms (441%)</li>
+                    </ul>
+                </div>
+
+                <h2 class="section-subtitle">🔄 Request/Response Stitching</h2>
+                <div class="highlight-box">
+                    <div class="highlight-title">Cache-Based UUID Correlation</div>
+                    <p>The gateway uses an <strong>O(1) cache-based system</strong> to correlate request and response events using the same UUID. This enables Lumeus to track the complete lifecycle of each tool call.</p>
+                </div>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Component</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Cache Key</td>
+                            <td><code>serverName::toolName</code></td>
+                        </tr>
+                        <tr>
+                            <td>Cache Entry</td>
+                            <td>UUID, UserActivityLog, Timestamp</td>
+                        </tr>
+                        <tr>
+                            <td>Match Window</td>
+                            <td>30 seconds</td>
+                        </tr>
+                        <tr>
+                            <td>Cleanup Interval</td>
+                            <td>60 seconds</td>
+                        </tr>
+                        <tr>
+                            <td>Entry TTL</td>
+                            <td>5 minutes</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- CODE REVIEW SECTION -->
+        <div id="code" class="content-section">
+            <div class="section">
+                <h2 class="section-title">💻 Code Review & Quality Assessment</h2>
+                
+                <h2 class="section-subtitle">✅ Strengths</h2>
+
+                <h3>1. Architecture & Design</h3>
+                <div class="highlight-box">
+                    <div class="highlight-title">Clean Separation of Concerns</div>
+                    <ul>
+                        <li><strong>Gateway Layer</strong> (<code>pkg/gateway/gateway.go</code>) - Handles tool routing, registration, and orchestration</li>
+                        <li><strong>Client Layer</strong> (<code>pkg/client/client.go</code>) - Manages backend connections, transports, and retry logic</li>
+                        <li><strong>Inspection Layer</strong> (<code>pkg/inspection/lumeus.go</code>) - Isolated security logging without coupling to core logic</li>
+                        <li><strong>Configuration</strong> (<code>pkg/config/config.go</code>) - Centralized config validation and parsing</li>
+                    </ul>
+                </div>
+
+                <h3>2. Code Quality Highlights</h3>
+
+                <div class="code-path">
+                    <div class="code-path-title">🎯 Connection Resilience (pkg/client/client.go)</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">withRetry()</span>
+                        <span class="code-path-line">Line 157-222</span>
+                        <span class="code-path-desc">Implements exponential backoff with cryptographically secure jitter</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">ensureConnected()</span>
+                        <span class="code-path-line">Line 130-155</span>
+                        <span class="code-path-desc">Proactive idle connection detection and reconnection</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">reconnect()</span>
+                        <span class="code-path-line">Line 85-128</span>
+                        <span class="code-path-desc">Safe session recreation with mutex protection</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>// Excellent: Exponential backoff with cryptographically secure jitter
+backoff := time.Duration(1<<uint(attempt-1)) * time.Second
+
+var jitterBytes [8]byte
+if _, err := rand.Read(jitterBytes[:]); err == nil {
+    jitterVal := binary.BigEndian.Uint64(jitterBytes[:])
+    jitter := time.Duration(jitterVal % uint64(backoff/4))
+    backoff += jitter
+}</pre>
+                </div>
+
+                <div class="code-path">
+                    <div class="code-path-title">🔄 O(1) Cache Stitching (pkg/inspection/lumeus.go)</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">cacheKey()</span>
+                        <span class="code-path-line">Line 34-36</span>
+                        <span class="code-path-desc">Composite key for instant lookups</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">startCacheCleanup()</span>
+                        <span class="code-path-line">Line 45-86</span>
+                        <span class="code-path-desc">Background goroutine for automatic stale entry removal</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>// Excellent: O(1) lookup with composite key
+func cacheKey(serverName, toolName string) string {
+    return fmt.Sprintf("%s::%s", serverName, toolName)
+}
+
+// Cache with TTL and automatic cleanup
+mcpEventCache[key] = &CacheEntry{
+    UUID:      sharedUUID,
+    Log:       &reqLog,
+    Timestamp: time.Now(),
+}
+
+// Background cleanup minimizes lock contention
+go func() {
+    ticker := time.NewTicker(cacheCleanupInterval)
+    defer ticker.Stop()
+    // ... cleanup logic
+}()</pre>
+                </div>
+
+                <div class="code-path">
+                    <div class="code-path-title">🛡️ Security & Validation (pkg/gateway/gateway.go)</div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">60-Character Tool Name Limit</span>
+                        <span class="code-path-line">Line 165-173</span>
+                        <span class="code-path-desc">Prevents tool name overflow in MCP clients</span>
+                    </div>
+                    <div class="code-path-item">
+                        <span class="code-path-file">Inspection Blocking</span>
+                        <span class="code-path-line">Line 217-222</span>
+                        <span class="code-path-desc">Proper handling of security blocks with clear user feedback</span>
+                    </div>
+                </div>
+
+                <div class="code-block">
+<pre>// Excellent: Proactive validation to prevent downstream issues
+totalLength := len(g.outerGatewayName) + 1 + len(serverName) + 1 + len(tool.Name)
+
+if totalLength > 60 {
+    logger.Warn(ctx, "Skipping tool '%s' from server '%s' - total combined length (%d) exceeds 60 character limit",
+        tool.Name, serverName, totalLength)
+    skippedCount++
+    continue
+}
+
+// Clear security feedback to users
+if err == inspection.ErrInspectionBlocked {
+    logger.Warn(ctx, "🚫 Lumeus BLOCKING: Tool call blocked")
+    blockedText := &mcp.TextContent{Text: "🚫 Response blocked by Lumeus"}
+    return &mcp.CallToolResult{Content: []mcp.Content{blockedText}}, nil
+}</pre>
+                </div>
+
+                <h3>3. Test Coverage</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Component</th>
+                            <th>Test File</th>
+                            <th>Coverage</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Gateway</td>
+                            <td>gateway_test.go</td>
+                            <td>✅ Comprehensive</td>
+                        </tr>
+                        <tr>
+                            <td>Client</td>
+                            <td>client_test.go</td>
+                            <td>✅ Comprehensive</td>
+                        </tr>
+                        <tr>
+                            <td>Config</td>
+                            <td>config_test.go</td>
+                            <td>✅ Comprehensive</td>
+                        </tr>
+                        <tr>
+                            <td>Logger</td>
+                            <td>logger_test.go</td>
+                            <td>✅ Comprehensive</td>
+                        </tr>
+                        <tr>
+                            <td>Inspection</td>
+                            <td>lumeus_test.go, factory_test.go</td>
+                            <td>✅ Comprehensive</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">⚠️ Areas for Improvement</h2>
+
+                <h3>1. Error Handling Consistency</h3>
+                <div class="insight-box">
+                    <div class="insight-title">Observation</div>
+                    <p>Some error paths continue execution despite failures, while others return immediately. Consider standardizing error handling patterns.</p>
+                </div>
+
+                <div class="code-block">
+<pre>// Current: Inconsistent error handling
+if err := mcpClient.Initialize(ctx); err != nil {
+    logger.Error(ctx, "Failed to initialize client for server %s: %v", serverName, err)
+    return // Continues without adding to gateway.servers
+}
+
+// Suggestion: More explicit error aggregation
+type InitError struct {
+    Server string
+    Err    error
+}
+var initErrors []InitError</pre>
+                </div>
+
+                <h3>2. Configuration Validation</h3>
+                <div class="insight-box">
+                    <div class="insight-title">Enhancement Opportunity</div>
+                    <p>Add runtime validation for transport-specific configuration requirements (e.g., HTTP requires URL, stdio requires command).</p>
+                </div>
+
+                <h3>3. Observability Enhancements</h3>
+                <div class="insight-box">
+                    <div class="insight-title">Recommendation</div>
+                    <ul>
+                        <li>Add Prometheus metrics for latency tracking</li>
+                        <li>Structured logging with trace IDs</li>
+                        <li>Health check endpoint for monitoring</li>
+                    </ul>
+                </div>
+
+                <h2 class="section-subtitle">📊 Code Metrics</h2>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>File</th>
+                            <th>Lines</th>
+                            <th>Complexity</th>
+                            <th>Responsibility</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>cmd/mcp-gateway/main.go</td>
+                            <td>212</td>
+                            <td>Low</td>
+                            <td>Application entry, mode selection</td>
+                        </tr>
+                        <tr>
+                            <td>pkg/gateway/gateway.go</td>
+                            <td>586</td>
+                            <td>Medium-High</td>
+                            <td>Gateway server, tool routing, inspection orchestration</td>
+                        </tr>
+                        <tr>
+                            <td>pkg/client/client.go</td>
+                            <td>575</td>
+                            <td>Medium-High</td>
+                            <td>Backend communication, retry logic, transport creation</td>
+                        </tr>
+                        <tr>
+                            <td>pkg/inspection/lumeus.go</td>
+                            <td>988</td>
+                            <td>Medium</td>
+                            <td>Lumeus inspection logging, request/response tracking</td>
+                        </tr>
+                        <tr>
+                            <td>pkg/config/config.go</td>
+                            <td>~300</td>
+                            <td>Low-Medium</td>
+                            <td>Configuration parsing, validation</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">🏆 Overall Assessment</h2>
+
+                <div class="metric-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Code Quality</div>
+                        <div class="metric-value success">A</div>
+                        <div class="metric-sub">Excellent separation of concerns, clean interfaces</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Reliability</div>
+                        <div class="metric-value success">A</div>
+                        <div class="metric-sub">Robust retry logic, comprehensive error handling</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Security</div>
+                        <div class="metric-value success">A</div>
+                        <div class="metric-sub">Proper inspection integration, validation checks</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Maintainability</div>
+                        <div class="metric-value success">A-</div>
+                        <div class="metric-sub">Good test coverage, clear documentation</div>
+                    </div>
+                </div>
+
+                <div class="highlight-box">
+                    <div class="highlight-title">🎯 Summary</div>
+                    <p>The Cosmic MCP Gateway demonstrates <strong>excellent software engineering practices</strong> with well-structured code, comprehensive error handling, and strong security integration. The implementation shows careful consideration for production reliability through retry logic, connection pooling, and graceful degradation. Minor improvements in observability and configuration validation would elevate this to a production-grade system.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ARCHITECTURE SECTION -->
+        <div id="architecture" class="content-section">
+            <div class="section">
+                <h2 class="section-title">🏗️ Architecture & System Design</h2>
+                
+                <h2 class="section-subtitle">System Architecture Overview</h2>
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+graph TB
+    subgraph "MCP Client Layer"
+        CURSOR[Cursor IDE]
+        CLAUDE[Claude Desktop]
+    end
+    
+    subgraph "Gateway Layer (Local)"
+        GW[Cosmic MCP Gateway<br/>stdio interface]
+        CONFIG[Configuration<br/>mcp.json]
+        LOGGER[Logger]
+    end
+    
+    subgraph "Inspection Layer"
+        LUMEUS[Lumeus Inspection Service<br/>HTTP Callback]
+        FW[Firewall/Policy Engine]
+    end
+    
+    subgraph "Backend Servers"
+        direction LR
+        BE1[GitHub MCP<br/>stdio/Docker]
+        BE2[JIRA MCP<br/>HTTP/Remote]
+        BE3[Slack MCP<br/>SSE/Remote]
+    end
+    
+    CURSOR -->|stdio| GW
+    CLAUDE -->|stdio| GW
+    CONFIG -->|load| GW
+    GW -->|logs| LOGGER
+    
+    GW -->|Request/Response logs<br/>HTTP POST| LUMEUS
+    LUMEUS -->|Policy check| FW
+    
+    GW -->|stdio<br/>local process| BE1
+    GW -->|HTTP<br/>remote| BE2
+    GW -->|SSE<br/>remote| BE3
+    
+    style GW fill:#a371f7,color:#fff
+    style LUMEUS fill:#f85149,color:#fff
+    style BE1 fill:#d29922,color:#fff
+    style BE2 fill:#d29922,color:#fff
+    style BE3 fill:#d29922,color:#fff
+                    </pre>
+                </div>
+
+                <h2 class="section-subtitle">MCP Gateway Bootup Sequence</h2>
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+sequenceDiagram
+    participant IDE as IDE
+    participant GW as Gateway
+    participant BE as Backend
+    participant LUM as Lumeus
+    
+    Note over IDE,LUM: BOOTUP & INITIALIZATION
+    
+    IDE->>IDE: Read mcp.json (500B)
+    IDE->>IDE: JSON.parse()
+    
+    rect rgb(40,35,50)
+        Note over GW: GATEWAY SPAWN (~80ms)
+        IDE->>GW: spawn mcp-gateway
+        GW->>GW: Go runtime init (~30ms)
+        GW->>GW: Load config
+        GW->>GW: NewLumeusClient()
+    end
+    
+    rect rgb(50,45,35)
+        Note over GW,BE: BACKEND INIT (per server ~5ms)
+        loop Each Server
+            GW->>BE: spawn/connect
+            GW->>BE: initialize (180B)
+            BE-->>GW: capabilities (400B)
+        end
+    end
+    
+    rect rgb(40,40,60)
+        Note over GW,LUM: DISCOVERY PHASE
+        loop Each Server
+            GW->>BE: ListTools()
+            BE-->>GW: tools[] (600B/tool)
+            GW->>LUM: POST Request Log
+            LUM-->>GW: 200 OK
+            GW->>LUM: POST Response Log
+            LUM-->>GW: 200 OK
+            GW->>GW: Register tools
+        end
+    end
+    
+    Note over IDE,LUM: READY for Runtime Requests
+                    </pre>
+                </div>
+
+                <h2 class="section-subtitle">Transport Types & Capabilities</h2>
+
+                <div class="comparison-table">
+                    <div class="comparison-header">Feature</div>
+                    <div class="comparison-header">stdio (Local)</div>
+                    <div class="comparison-header">HTTP/SSE (Remote)</div>
+                    
+                    <div class="comparison-cell">Location</div>
+                    <div class="comparison-cell">Local process (same machine)</div>
+                    <div class="comparison-cell">Remote server (network/cloud)</div>
+                    
+                    <div class="comparison-cell">Connection</div>
+                    <div class="comparison-cell">stdin/stdout pipes</div>
+                    <div class="comparison-cell">HTTP/HTTPS, SSE streaming</div>
+                    
+                    <div class="comparison-cell">Process Spawn</div>
+                    <div class="comparison-cell">exec.Command (fork+exec)</div>
+                    <div class="comparison-cell">N/A (already running)</div>
+                    
+                    <div class="comparison-cell">Resilience</div>
+                    <div class="comparison-cell">Process respawn on crash</div>
+                    <div class="comparison-cell">Retry + reconnect + keepalive</div>
+                    
+                    <div class="comparison-cell">Use Cases</div>
+                    <div class="comparison-cell">Docker containers, local binaries, npx packages</div>
+                    <div class="comparison-cell">Cloud services, shared backends, enterprise APIs</div>
+                </div>
+
+                <h2 class="section-subtitle">Data Flow: Tool Discovery vs Execution</h2>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Aspect</th>
+                            <th>List Tools (Control Path)</th>
+                            <th>Call Tool (Data Path)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>When</strong></td>
+                            <td>Startup only (once)</td>
+                            <td>Every runtime request</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Purpose</strong></td>
+                            <td>Tool discovery & registration</td>
+                            <td>Execute user requests</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Frequency</strong></td>
+                            <td>1x per gateway restart</td>
+                            <td>N times (per tool invocation)</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Latency (Monitor)</strong></td>
+                            <td>~314ms per server</td>
+                            <td>~783ms average</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Latency (Block)</strong></td>
+                            <td>~2,332ms per server</td>
+                            <td>~3,948ms average</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Blocking Impact</strong></td>
+                            <td>Tools not registered (unavailable)</td>
+                            <td>Request/response blocked with message</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Inspection Events</strong></td>
+                            <td>Request + Response (same UUID)</td>
+                            <td>Request + Response (cached UUID)</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h2 class="section-subtitle">Component Interaction Diagram</h2>
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+graph LR
+    subgraph "Entry Point"
+        MAIN[main.go<br/>212 lines]
+    end
+    
+    subgraph "Core Gateway"
+        GATEWAY[gateway.go<br/>586 lines<br/>Tool routing]
+        CLIENT[client.go<br/>575 lines<br/>Backend comm]
+    end
+    
+    subgraph "Security"
+        INSPECT[lumeus.go<br/>988 lines<br/>Inspection]
+        FACTORY[factory.go<br/>Factory pattern]
+    end
+    
+    subgraph "Supporting"
+        CONFIG[config.go<br/>Config parsing]
+        LOGGER[logger.go<br/>Logging]
+        TYPES[types.go<br/>Type definitions]
+    end
+    
+    MAIN -->|runGatewayMode| GATEWAY
+    GATEWAY -->|ListTools/CallTool| CLIENT
+    GATEWAY -->|InspectListTools<br/>InspectCallTool| INSPECT
+    CLIENT -->|session.CallTool| BACKEND[Backend Servers]
+    INSPECT -->|HTTP POST| LUMEUS[Lumeus Service]
+    CONFIG -->|Load config| GATEWAY
+    LOGGER -->|Log events| GATEWAY
+    LOGGER -->|Log events| CLIENT
+    LOGGER -->|Log events| INSPECT
+    
+    style GATEWAY fill:#a371f7,color:#fff
+    style CLIENT fill:#3fb950,color:#fff
+    style INSPECT fill:#f85149,color:#fff
+                    </pre>
+                </div>
+
+                <h2 class="section-subtitle">Security Architecture: Request/Response Stitching</h2>
+                <div class="mermaid-wrap">
+                    <pre class="mermaid">
+sequenceDiagram
+    participant GW as Gateway
+    participant CACHE as MCP Event Cache<br/>(O(1) Map)
+    participant LUM as Lumeus
+    
+    Note over GW,LUM: REQUEST PHASE
+    
+    GW->>GW: Generate UUID
+    GW->>GW: Create Request Log
+    GW->>LUM: POST Request (UUID: abc-123)
+    LUM-->>GW: 200 OK / 403 Block
+    
+    alt Not Blocked
+        GW->>CACHE: Store [serverName::toolName]<br/>→ {UUID: abc-123, Log, Timestamp}
+        Note over CACHE: Entry expires in 5 minutes<br/>Match window: 30 seconds
+        
+        GW->>GW: Execute backend tool call
+        
+        Note over GW,LUM: RESPONSE PHASE
+        
+        GW->>CACHE: Lookup [serverName::toolName]
+        CACHE-->>GW: {UUID: abc-123, ...}
+        
+        alt Cache Hit (within 30s)
+            GW->>GW: Use cached UUID (abc-123)
+            GW->>CACHE: Delete entry
+        else Cache Miss/Stale
+            GW->>GW: Generate new UUID
+        end
+        
+        GW->>GW: Create Response Log
+        GW->>LUM: POST Response (UUID: abc-123)
+        LUM-->>GW: 200 OK / 403 Block
+        
+        Note over LUM: Lumeus correlates<br/>Request + Response<br/>using same UUID
+    end
+                    </pre>
+                </div>
+
+                <h2 class="section-subtitle">🎯 Architectural Highlights</h2>
+                <div class="highlight-box">
+                    <div class="highlight-title">Key Design Decisions</div>
+                    <ul>
+                        <li><strong>Gateway Pattern:</strong> Single entry point aggregates multiple backends</li>
+                        <li><strong>Pluggable Transports:</strong> stdio, HTTP, SSE support enables local and remote backends</li>
+                        <li><strong>Non-Blocking Inspection:</strong> Async logging minimizes latency impact</li>
+                        <li><strong>O(1) Cache Stitching:</strong> Efficient request/response correlation</li>
+                        <li><strong>Graceful Degradation:</strong> Inspection errors don't break tool calls (except 403)</li>
+                        <li><strong>Connection Resilience:</strong> Retry, reconnect, keepalive for remote backends</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'dark',
+            themeVariables: {
+                darkMode: true,
+                background: '#0a0c10',
+                primaryColor: '#a371f7',
+                primaryTextColor: '#e6edf3',
+                primaryBorderColor: '#2d333b',
+                lineColor: '#7d8590',
+                secondaryColor: '#3fb950',
+                tertiaryColor: '#d29922',
+                noteBkgColor: '#1a1e26',
+                noteTextColor: '#e6edf3',
+                noteBorderColor: '#2d333b'
+            }
+        });
+
+        function showSection(sectionId) {
+            // Hide all sections
+            document.querySelectorAll('.content-section').forEach(section => {
+                section.classList.remove('active');
+            });
+            
+            // Remove active state from all buttons
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            // Show selected section
+            document.getElementById(sectionId).classList.add('active');
+            
+            // Activate corresponding button
+            event.target.classList.add('active');
+        }
+    </script>
+</body>
+</html>
